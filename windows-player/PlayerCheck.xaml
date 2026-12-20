@@ -1,0 +1,139 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="莹莹卫视 · 记住授权版" Width="586" Height="780" MinWidth="490" MinHeight="500"
+        FontFamily="Microsoft YaHei UI" FontSize="14" Background="#F1F5F7" Foreground="#182E3E"
+        WindowStartupLocation="CenterScreen" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <Style TargetType="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style x:Key="sub" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="#506778"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="LineHeight" Value="22"/>
+    </Style>
+    <Style TargetType="PasswordBox">
+      <Setter Property="Padding" Value="10,8"/>
+      <Setter Property="Background" Value="#F7F9FB"/>
+      <Setter Property="BorderBrush" Value="#C6D3DB"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="MaxLength" Value="160"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Background" Value="#096B68"/>
+      <Setter Property="Padding" Value="16,10"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="face" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="face" Property="Opacity" Value=".85"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="face" Property="Opacity" Value=".7"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="face" Property="Opacity" Value=".52"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="24,22">
+      <Grid Margin="1,0,0,16">
+        <StackPanel Orientation="Horizontal">
+          <Border Background="#0B726E" CornerRadius="8" Width="35" Height="35">
+            <Path Fill="White" Data="M 0,0 L 14,9 L 0,18 Z" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="3,0,0,0"/>
+          </Border>
+          <TextBlock Text="莹莹卫视" VerticalAlignment="Center" FontSize="21" FontWeight="Bold" Margin="11,0,0,0"/>
+        </StackPanel>
+        <TextBlock Text="单集试播  /  电脑版" Style="{StaticResource sub}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+      </Grid>
+      <Border CornerRadius="12" Background="#15384A" ClipToBounds="True">
+        <Grid Height="104">
+          <Canvas HorizontalAlignment="Right" Width="143" Height="104" ClipToBounds="True">
+            <Ellipse Width="42" Height="42" Fill="#FFD58D" Canvas.Left="67" Canvas.Top="15"/>
+            <Path Data="M 0,92 Q 30,46 56,63 Q 84,79 112,43 Q 130,30 150,35 L 150,100 0,100 Z" Fill="#24606C"/>
+            <Path Data="M 0,102 Q 32,76 72,74 Q 108,67 143,88 L 143,92 Q 143,104 131,104 L 0,104 Z" Fill="#0D525C"/>
+            <Path Data="M 27,78 L 47,64 L 68,78 Z M 32,78 H 63 V 95 H 32 Z" Fill="#15384A"/>
+            <Path Data="M 37,81 H 44 V 89 H 37 Z M 50,81 H 57 V 89 H 50 Z" Fill="#FFD58D"/>
+          </Canvas>
+          <StackPanel VerticalAlignment="Center" Margin="20,0,0,0">
+            <TextBlock Text="网盘视频试播" FontSize="20" FontWeight="Bold" Foreground="White"/>
+            <TextBlock Text="百度网盘   /   MP4   /   请求 1080P 播放列表" Margin="0,9,0,0" FontSize="13" Foreground="#CBE5EB"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+      <Border Margin="0,15,0,0" Background="White" Padding="20,18" CornerRadius="12">
+        <StackPanel>
+          <StackPanel x:Name="setup">
+            <StackPanel x:Name="entry">
+            <Grid>
+              <TextBlock Text="连接你的个人应用" VerticalAlignment="Center" FontSize="17" FontWeight="Bold"/>
+              <Button x:Name="console" Content="百度应用列表 ↗" Foreground="#076863" Background="#E8F5F3" Padding="10,6" FontSize="12" HorizontalAlignment="Right"/>
+            </Grid>
+            <TextBlock Text="打开「莹莹卫视」的编辑页，分别复制并粘贴下方两项。请勿填写百度密码、AppID 或 SignKey。" Style="{StaticResource sub}" Margin="0,9,0,12"/>
+            <Grid Margin="0,0,0,10">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <TextBlock Text="AppKey" VerticalAlignment="Center" FontWeight="SemiBold"/>
+              <PasswordBox x:Name="client" Grid.Column="1" ToolTip="百度开放平台的 AppKey" AutomationProperties.Name="AppKey"/>
+            </Grid>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="90"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <TextBlock Text="SecretKey" VerticalAlignment="Center" FontWeight="SemiBold"/>
+              <PasswordBox x:Name="secret" Grid.Column="1" ToolTip="用于百度授权与自动续期" AutomationProperties.Name="SecretKey"/>
+            </Grid>
+            <CheckBox x:Name="remember" IsChecked="True" Content="在这台电脑加密记住应用信息和授权，自动续期" Margin="0,13,0,0" VerticalContentAlignment="Center" FontSize="13" Foreground="#0C605D"/>
+            <TextBlock Text="扫码时请核对应用名和权限，授权可能包含其他目录和写入权限。" Margin="0,8,0,10" Style="{StaticResource sub}"/>
+            </StackPanel>
+            <StackPanel x:Name="saved" Visibility="Collapsed">
+              <TextBlock x:Name="savedTitle" FontWeight="Bold" FontSize="18"/>
+              <TextBlock x:Name="savedInfo" Margin="0,7,0,15" Style="{StaticResource sub}"/>
+            </StackPanel>
+            <Button x:Name="start" Content="扫码授权并试播所选视频" FontSize="15" FontWeight="SemiBold" Padding="10,12" IsDefault="True"/>
+            <Button x:Name="sample" Content="仅测试本机解码  ·  6 秒彩条和测试音" Foreground="#076863" Background="#E8F5F3" Margin="0,8,0,0" Padding="8,7" FontSize="13"/>
+            <Button x:Name="forget" Content="清除本机授权和应用信息" Visibility="Collapsed" Foreground="#775052" Background="#F8F5F3" Margin="0,10,0,0" Padding="8,7" FontSize="13"/>
+          </StackPanel>
+          <StackPanel x:Name="pending" Visibility="Collapsed">
+            <TextBlock x:Name="waitTitle" Text="等待百度授权" FontSize="17" FontWeight="Bold"/>
+            <Grid x:Name="device" Visibility="Collapsed" Margin="0,16,0,14">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="147"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <Border BorderThickness="1" BorderBrush="#D8E2E7" CornerRadius="6" Padding="4" VerticalAlignment="Center">
+                <Grid>
+                  <TextBlock x:Name="qrFallback" Text="可用电脑浏览器输入右侧设备码" TextAlignment="Center" VerticalAlignment="Center" Style="{StaticResource sub}"/>
+                  <Image x:Name="qr" Width="136" Height="136" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                </Grid>
+              </Border>
+              <StackPanel Grid.Column="1" Margin="15,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="用百度网盘扫码，确认应用为「莹莹卫视」后再授权。也可用浏览器输入设备码。" Style="{StaticResource sub}"/>
+                <TextBlock x:Name="code" FontSize="23" FontWeight="Bold" Margin="0,4,0,7" FontFamily="Consolas"/>
+                <Button x:Name="verify" Content="在百度官网输入设备码 ↗" HorizontalAlignment="Left" FontSize="12" Padding="10,7"/>
+              </StackPanel>
+            </Grid>
+            <TextBlock x:Name="hint" Style="{StaticResource sub}" Margin="0,8,0,0"/>
+            <Button x:Name="again" Content="刷新清单并播放" Margin="0,14,0,0" Visibility="Collapsed"/>
+            <Button x:Name="reset" Content="取消本次验证" Background="#E8F5F3" Foreground="#076863" Margin="0,14,0,0"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+      <Border Background="White" CornerRadius="12" Margin="0,13,0,0" Padding="18,14">
+        <StackPanel>
+          <UniformGrid Columns="4">
+            <TextBlock Text="①  百度授权" x:Name="step1" FontWeight="SemiBold"/>
+            <TextBlock Text="②  找到文件" x:Name="step2" TextAlignment="Center" FontWeight="SemiBold"/>
+            <TextBlock Text="③  播放列表" x:Name="step3" TextAlignment="Center" FontWeight="SemiBold"/>
+            <TextBlock Text="④  视频出画" x:Name="step4" TextAlignment="Right" FontWeight="SemiBold"/>
+          </UniformGrid>
+          <ProgressBar x:Name="meter" Height="4" BorderThickness="0" Foreground="#07736E" Background="#E8EDF1" Margin="0,12,0,9" Minimum="0" Maximum="4"/>
+          <TextBlock x:Name="status" Style="{StaticResource sub}" Margin="0,12,0,0" Text="将静音开始在线播放。"/>
+        </StackPanel>
+      </Border>
+      <TextBlock x:Name="storage" Style="{StaticResource sub}" TextAlignment="Center" Margin="0,10,0,0" FontSize="12"/>
+    </StackPanel>
+  </ScrollViewer>
+</Window>

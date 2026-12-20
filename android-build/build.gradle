@@ -1,0 +1,13 @@
+plugins {
+    id 'com.android.application' version '8.7.3' apply false
+}
+
+tasks.register('compileDiagnostics', JavaCompile) {
+    source(fileTree('diag') { include '*.java' })
+    source file('../android-tv/src/cn/yingying/tv/LogWire.java')
+    source file('../android-tv/src/cn/yingying/tv/RedirectInfo.java')
+    classpath = files()
+    destinationDirectory.set(layout.buildDirectory.dir('diag'))
+    options.encoding = 'UTF-8'
+    options.release.set(8)
+}

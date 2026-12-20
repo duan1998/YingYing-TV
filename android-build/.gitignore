@@ -1,0 +1,11 @@
+/private-assets/
+/.gradle/
+/.idea/
+/build/
+/local.properties
+*.iml
+*.jks
+*.keystore
+*.apk
+*.bin
+*.log

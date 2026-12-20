@@ -1,0 +1,93 @@
+'use strict';
+const test=require('node:test'), assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'yy-follow-'));
+process.env.FOLLOW_TV_STATE=tmp;delete process.env.YYTV_TV_HOST;delete process.env.YYTV_OWNER_EXE;
+const w=require('./watch.cjs'),root='/莹莹卫视/';
+test.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+function state(){return {version:1,tv:[],unknown:{},alerts:[],shows:{},login:''}}
+test('初次登录、空转、定时检查和官方更新',()=>{
+  const d=state(),id=w.add(d,root+'测试 (2026)');
+  const t=100000000;
+  assert.equal(w.tick(d,t,'first',null,{[id]:8}).due,true);
+  w.done(d,id,'hold',t);
+  assert.equal(w.tick(d,t+1,'first',null,{[id]:0}).due,false);
+  assert.equal(d.shows[id].latest,8);
+  assert.equal(w.tick(d,t+2,'first',null,{[id]:9}).due,true);
+  w.done(d,id,'checked',t+2);
+  assert.equal(w.tick(d,t+3,'first',null,{[id]:7}).due,false);
+  assert.equal(w.tick(d,t+4,'second',null,{}).due,true);
+  w.done(d,id,'checked',t+4);
+  assert.equal(w.tick(d,t+3*3600000+4,'second',null,{}).due,true);
+  assert.equal(d.alerts.length,0);
+});
+test('设备离线、异常、空表以及主动取消追剧',()=>{
+  const d=state(),id=w.add(d,root+'测试 (2026)'),manual=w.add(d,root+'另一部');
+  assert.equal(w.sync(d,[id],1),true);
+  for(const a of [null,undefined,{},[id,id],['wrong']])assert.equal(w.sync(d,a,2),false);
+  assert.equal(d.shows[id].tv,true);
+  assert.equal(w.sync(d,[],3),true);
+  assert.deepEqual(w.jobs(d,4).jobs.map(x=>x.id),[manual]);
+});
+test('仅映射在追哈希，拒绝不完整目录和无关作品',()=>{
+  const d=state(),n='新剧 (2026)',id=w.key(root+n);
+  w.sync(d,[id],1);
+  assert.ok(w.jobs(d,2).map);
+  let a={dir:'/莹莹卫视',exists:true,total_count:3,items:[n,'未追'].map(filename=>({path:root+filename,filename,isdir:true}))};
+  assert.throws(()=>w.map(d,a));
+  a.total_count=2;assert.equal(w.map(d,a).unmatched,0);
+  assert.equal(w.jobs(d,3).jobs[0].title,'新剧');
+  w.sync(d,null,4);assert.equal(w.jobs(d,5).jobs.length,1);
+  w.sync(d,[],6);assert.deepEqual(w.jobs(d,7).jobs,[]);
+});
+test('持续失败只提醒一次，恢复后可再报',()=>{
+  const d=state(),id=w.add(d,root+'测试');
+  for(let i=1;i<=5;i++)w.done(d,id,'error',i);
+  assert.equal(d.alerts.length,1);d.alerts=[];
+  w.done(d,id,'error',6);assert.equal(d.alerts.length,0);
+  w.done(d,id,'checked',7);w.done(d,id,'auth',8);assert.equal(d.alerts.length,1);
+});
+test('首次任务、确认通知与重启去重',async()=>{
+  await w.main(['init']);assert.equal((await w.main(['tasks'])).jobs.length,0);await w.main(['add','示例甲 (2025)']);await w.main(['add','示例乙 (2026)']);assert.ok((await w.main(['check'])).due);
+  const {jobs}=await w.main(['tasks']);assert.equal(jobs.length,2);
+  for(const {id} of jobs)await w.main(['done',id,'hold']);
+  assert.equal((await w.main(['check'])).due,false);
+  await w.main(['welcome']);await w.main(['welcome']);
+  const list=await w.main(['alerts']);assert.equal(list.length,1);
+  await w.main(['ack',list[0].id]);assert.equal((await w.main(['check'])).due,false);
+  fs.writeFileSync(path.join(tmp,'login.flag'),'boot');assert.ok((await w.main(['check'])).due);
+});
+test('回读完整后再提醒，未验证的部分始终保留',()=>{
+  const d=state(),id=w.add(d,root+'测试 (2026)'),s=d.shows[id];
+  const a={filename:'S01E01.mkv',path:'/剧/S01E01.mkv',size:10000,fs_id:'991',isdir:false};
+  const source={surl:'aaaa',items:[a],total_count:1,current_path:'/剧'};
+  const existing={dir:s.dir,exists:false,total_count:0,items:[]};
+  const screen={delivery:{status:'ready',selection:{fs_ids:['991'],target_dir:s.dir,ondup:'skip'}},items:[{name:a.filename,fs_id:'991',episode:1,season:1,status:'清单符合',sidecars:[]}]};
+  const testLink=key=>new URL('/s/1'+key,'https://pan.baidu.com').href;
+  const input={url:testLink(source.surl),source,existing,screen};
+  assert.throws(()=>w.prepare(d,id,{...input,url:testLink('wrong')}));
+  w.prepare(d,id,input);assert.throws(()=>w.prepare(d,id,input));
+  assert.equal(d.alerts.length,0);
+  const target={...a,fs_id:'322',path:s.dir+'/'+a.filename};
+  const listing={...existing,exists:true,items:[target],total_count:1};
+  assert.equal(w.verify(d,id,listing,false).rename[0].newname,'测试 S01E01.mkv');
+  target.size=5000;w.verify(d,id,listing,true);assert.equal(d.alerts.length,0);
+  assert.equal(w.familyBatch(d.familyQueue),null);
+  target.size=10000;w.verify(d,id,listing,true);assert.deepEqual(d.alerts[0].episodes,[1]);
+  assert.equal(d.familyQueue.length,1);assert.deepEqual(d.familyQueue[0].episodes,[1]);
+  assert.throws(()=>w.verify(d,id,listing,true));
+});
+test('家庭提醒只使用片名及集数，重试批号稳定，并对异常输入降级',()=>{
+  const db=state();
+  w.queueFamily(db,{title:'测试剧',source:'private',path:'private'},[2,3,3]);
+  const first=w.familyBatch(db.familyQueue);
+  assert.deepEqual(first,w.familyBatch(db.familyQueue));
+  assert.equal(first.text,'片库更新 · 《测试剧》更新至第 3 集');
+  assert.match(first.batch,/^[a-f0-9]{64}$/);
+  w.queueFamily(db,{title:'https://private.example/secret'},[8]);
+  assert.doesNotMatch(JSON.stringify(db.familyQueue),/private|secret/);
+  assert.notEqual(w.familyBatch(db.familyQueue).batch,first.batch);
+  for(let i=1;i<48;i++)w.queueFamily(db,{title:'另一部'+i},[1]);
+  assert.equal(db.familyQueue.length,40);
+  assert.ok(w.familyBatch(db.familyQueue).text.length<=80);
+});

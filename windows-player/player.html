@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>莹莹卫视</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark}
+body{margin:0;background:#101a21;color:#f1f6f9;font:15px/1.5 "Microsoft YaHei UI",sans-serif;overflow:hidden}
+main{height:100vh;display:grid;grid-template-rows:64px 1fr 73px}
+header,footer{display:flex;align-items:center;gap:16px;padding:0 24px}
+strong{font-size:17px;letter-spacing:.5px}
+small{font-size:14px;color:#bdd0da}
+header>span{letter-spacing:2px;font-size:13px;color:#77dacf}
+header>small{margin-left:auto}
+#screen{position:relative;min-height:0;background:black;overflow:hidden}
+video{width:100%;height:100%;object-fit:contain;outline:0;background:black}
+#cover{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:radial-gradient(circle at 50% 50%,#19323d,#070f14);padding:2rem}
+#cover[hidden],button[hidden]{display:none}
+#message{color:#d7e6ec;text-align:center}
+button{font:inherit;cursor:pointer;background:#92ecda;border:0;border-radius:8px;color:#10342d;font-weight:bold;padding:10px 24px}
+button:focus-visible{outline:3px solid white;outline-offset:3px}
+#bottom{display:flex;flex-direction:column;flex:1;min-width:0}
+#quality{font-size:19px;line-height:1.3;color:#a6f0e3;font-weight:600}
+#track{font-size:13px;color:#b5c9d1}
+#sound{background:#1b343f;color:#daf7f3;font-size:14px;padding:10px 18px}
+@media(max-width:660px){header,footer{padding:0 12px;gap:9px}header>span{display:none}#quality{font-size:16px}#track{font-size:12px}strong{font-size:15px}}
+</style></head>
+<body><main>
+<header><span>莹莹卫视</span><strong id="name">网盘视频试播</strong><small id="origin">百度网盘 · 在线播放</small></header>
+<div id="screen">
+ <video id="player" playsinline muted controls controlsList="nodownload noremoteplayback" disablePictureInPicture></video>
+ <div id="cover"><strong id="title">正在准备视频</strong><div id="message">读取播放列表…</div><button hidden id="retry">重试</button></div>
+</div>
+<footer>
+ <div id="bottom"><div id="quality">等待视频画面</div><div id="track">空格暂停或继续，方向键快进或后退</div></div>
+ <button id="sound">打开声音</button>
+</footer>
+</main>
+<script src="/hls.js"></script>
+<script>
+const by=id=>document.getElementById(id),v=by('player'),demo=location.pathname==='/demo';
+const post=s=>window.chrome.webview.postMessage(s);
+if(demo){by('name').textContent='离线测试 · 彩条和测试音';by('origin').textContent='本机模拟片段'}
+let h=null, ready=false,frameCount=0,firstTime=-1,reported=false,hasAudio=false,subtitles=0,timer;
+function refreshTrack(){
+ by('track').textContent=(hasAudio?'检测到音轨':'未确认音轨')+'　·　'+(subtitles?subtitles+' 条独立字幕':'未检测到独立字幕')+'　·　'+(v.muted?'已静音':'声音已开');
+ by('sound').textContent=v.muted?'打开声音':'静音';
+}
+function showError(k,description){
+ clearTimeout(timer);
+ by('cover').hidden=false;by('title').textContent='播放中断';by('message').textContent=description;
+ by('retry').hidden=false;by('retry').textContent='重试播放';by('retry').onclick=load;
+ post('error|'+k);
+}
+function start(){
+ v.play().catch(()=>{ if(!v.paused)return;
+   by('cover').hidden=false;by('title').textContent='准备就绪';by('message').textContent='点击开始播放';
+   by('retry').textContent='开始播放'; by('retry').onclick=start;by('retry').hidden=false;
+ });
+}
+function frame(now,meta){
+ if(firstTime<0)firstTime=meta.mediaTime;
+ ++frameCount;
+ if(!reported&&frameCount>=3&&meta.mediaTime-firstTime>=0.25&&v.videoWidth>0&&v.videoHeight>0){
+   reported=true;
+   if(v.webkitAudioDecodedByteCount>0)hasAudio=true;
+   by('quality').textContent=v.videoWidth+' × '+v.videoHeight+'  ·  已连续出画';
+   refreshTrack();
+   post(['frame',v.videoWidth,v.videoHeight,frameCount,hasAudio?1:0,subtitles].join('|'));
+ }
+ if(!reported)v.requestVideoFrameCallback(frame);
+}
+function load(){
+ if(h)h.destroy(); clearTimeout(timer);
+ by('cover').hidden=false;by('retry').hidden=true;by('title').textContent='正在准备视频';
+ by('message').textContent='正在加载首段画面…';
+ if(!window.Hls||!Hls.isSupported()){showError('support','当前播放环境不支持 HLS。');return}
+ h=new Hls({enableWorker:false,lowLatencyMode:false,startPosition:0,maxBufferLength:24,maxMaxBufferLength:55,
+    maxBufferSize:50*1024*1024,backBufferLength:12,capLevelToPlayerSize:false,startLevel:-1});
+ h.on(Hls.Events.MANIFEST_PARSED,()=>{subtitles=h.subtitleTracks.length;start()});
+ h.on(Hls.Events.BUFFER_CODECS,(_,tracks)=>{if(tracks.audio)hasAudio=true;refreshTrack()});
+ h.on(Hls.Events.ERROR,(_,e)=>{if(!e.fatal)return;
+    const network=e.type===Hls.ErrorTypes.NETWORK_ERROR;
+    showError(network?'network':'media',network?'未能读取视频分片。可以重试，或返回刷新清单。':'浏览器无法解码当前音视频格式。')});
+ h.on(Hls.Events.MEDIA_ATTACHED,()=>h.loadSource('/index.m3u8'));
+ h.attachMedia(v);
+ timer=setTimeout(()=>{if(!ready&&!v.paused)showError('timeout','视频加载超时。')},45000);
+}
+v.addEventListener('playing',()=>{
+ ready=true;clearTimeout(timer);by('cover').hidden=true;refreshTrack();
+ if(!reported)v.requestVideoFrameCallback(frame);
+});
+v.addEventListener('volumechange',refreshTrack);
+by('sound').onclick=()=>{v.muted=!v.muted;if(!v.muted&&v.volume===0)v.volume=.35};
+window.addEventListener('keydown',e=>{
+ if(e.target.tagName==='BUTTON')return;
+ if(e.key===' '||e.key==='Enter'){e.preventDefault();v.paused?start():v.pause()}
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();v.currentTime=Math.max(0,v.currentTime+(e.key==='ArrowRight'?10:-10))}
+});
+v.volume=.35;v.muted=true;
+load();
+</script></body></html>

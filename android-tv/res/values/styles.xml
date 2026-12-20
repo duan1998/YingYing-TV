@@ -1,0 +1,7 @@
+<resources>
+    <style name="YyTvBase" parent="@android:style/Theme.Holo.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">#09090A</item>
+        <item name="android:colorBackground">#09090A</item>
+    </style>
+    <style name="YyTv" parent="@style/YyTvBase" />
+</resources>

@@ -1,0 +1,9 @@
+<resources>
+    <style name="YyTv" parent="@style/YyTvBase">
+        <item name="android:colorAccent">#929296</item>
+        <item name="android:colorControlNormal">#BABABD</item>
+        <item name="android:colorControlActivated">#929296</item>
+        <item name="android:colorControlHighlight">#35FFFFFF</item>
+        <item name="android:navigationBarColor">#09090A</item>
+    </style>
+</resources>

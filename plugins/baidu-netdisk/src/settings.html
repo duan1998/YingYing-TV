@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <style>
+    body {
+      margin: 0;
+      padding: 12px 14px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--text-primary, inherit);
+    }
+    .section {
+      margin-bottom: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-subtle, var(--border-default, rgba(128, 128, 128, 0.2)));
+    }
+    .section:last-child {
+      margin-bottom: 0;
+      padding-bottom: 0;
+      border-bottom: none;
+    }
+    .section-title {
+      margin: 0 0 8px 0;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary, inherit);
+    }
+    .hint {
+      margin: 4px 0 10px 0;
+      font-size: 12px;
+      color: var(--text-secondary, rgba(128, 128, 128, 0.9));
+    }
+    .field {
+      margin-bottom: 10px;
+    }
+    .field-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    label {
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .badge {
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--surface-subtle, rgba(128, 128, 128, 0.14));
+      color: var(--text-secondary, inherit);
+    }
+    .badge.saved {
+      background: rgba(16, 185, 129, 0.16);
+      color: #10b981;
+    }
+    .input-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    input[type="password"],
+    input[type="text"] {
+      flex: 1;
+      min-width: 0;
+      padding: 6px 9px;
+      font-size: 12.5px;
+      border-radius: 6px;
+      background: var(--surface, var(--bg-input, transparent));
+      color: var(--text-primary, inherit);
+      border: 1px solid var(--border-default, rgba(128, 128, 128, 0.35));
+      outline: none;
+    }
+    input[type="password"]:focus,
+    input[type="text"]:focus {
+      border-color: var(--accent, #2563eb);
+    }
+    button {
+      padding: 6px 11px;
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: 6px;
+      cursor: pointer;
+      border: 1px solid var(--border-default, rgba(128, 128, 128, 0.35));
+      background: var(--surface, transparent);
+      color: var(--text-primary, inherit);
+      white-space: nowrap;
+    }
+    button.primary {
+      background: var(--accent, #2563eb);
+      border-color: var(--accent, #2563eb);
+      color: #ffffff;
+    }
+    button.danger {
+      color: #ef4444;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin: 8px 0 10px 0;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 8px;
+    }
+    .status-box {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      background: var(--surface-subtle, rgba(128, 128, 128, 0.1));
+      color: var(--text-primary, inherit);
+      display: none;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .status-box.show {
+      display: block;
+    }
+    .status-box.ok {
+      border: 1px solid rgba(16, 185, 129, 0.35);
+    }
+    .status-box.err {
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #ef4444;
+    }
+    .tips {
+      margin: 6px 0 0 0;
+      padding-left: 16px;
+      font-size: 12px;
+      color: var(--text-secondary, rgba(128, 128, 128, 0.9));
+    }
+    .tips li {
+      margin-bottom: 4px;
+    }
+    a.console-link {
+      color: var(--accent, #2563eb);
+      text-decoration: none;
+    }
+    a.console-link:hover {
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="section">
+    <h3 class="section-title" id="t-creds-title">账号凭证（系统加密存储）</h3>
+    <p class="hint" id="t-creds-hint">
+      在浏览器打开 <a class="console-link" href="https://pan.baidu.com/">pan.baidu.com ↗</a> 登录后，按 F12 → Application → Cookies → https://pan.baidu.com，分别复制 BDUSS 和 STOKEN。
+    </p>
+
+    <div class="field">
+      <div class="field-header">
+        <label for="bduss-input">BDUSS</label>
+        <span class="badge" id="bduss-badge">未配置</span>
+      </div>
+      <div class="input-row">
+        <input id="bduss-input" type="password" autocomplete="off" placeholder="粘贴 BDUSS 值">
+        <button id="bduss-save" class="primary" type="button">保存</button>
+        <button id="bduss-clear" class="danger" type="button">清除</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="field-header">
+        <label for="stoken-input">STOKEN</label>
+        <span class="badge" id="stoken-badge">未配置</span>
+      </div>
+      <div class="input-row">
+        <input id="stoken-input" type="password" autocomplete="off" placeholder="粘贴 STOKEN 值">
+        <button id="stoken-save" class="primary" type="button">保存</button>
+        <button id="stoken-clear" class="danger" type="button">清除</button>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button id="test-btn" type="button">测试连接与空间</button>
+    </div>
+    <div id="test-status" class="status-box"></div>
+  </div>
+
+  <div class="section">
+    <h3 class="section-title" id="t-dir-title">默认转存设置</h3>
+    <div class="field">
+      <div class="field-header">
+        <label for="dir-input" id="t-dir-label">默认转存目录</label>
+      </div>
+      <div class="input-row">
+        <input id="dir-input" type="text" placeholder="/莹莹卫视">
+        <button id="cfg-save" class="primary" type="button">保存设置</button>
+      </div>
+    </div>
+    <label class="checkbox-row">
+      <input id="skip-promo-input" type="checkbox" checked>
+      <span id="t-skip-promo">未指定具体文件时，自动跳过小于 5MB 的引流广告图片/文本</span>
+    </label>
+    <div id="cfg-status" class="status-box"></div>
+  </div>
+
+  <div class="section">
+    <h3 class="section-title" id="t-tips-title">保持凭证长期不掉的建议</h3>
+    <ul class="tips" id="t-tips-list">
+      <li>本插件默认不继承系统代理环境变量，直接走本机直连；建议在代理工具规则中也把 *.baidu.com 设为 DIRECT，避免节点切换触发异地风控。</li>
+      <li>请勿将登录凭证发到聊天或代码仓库。退出登录或更改密码后，如连接失效，可在这里清除旧凭证。</li>
+      <li>仅在需要看片时按需调用，不刷高频接口，通常可稳定使用数周至数月。</li>
+    </ul>
+  </div>
+
+  <script src="/settings.js"></script>
+</body>
+</html>

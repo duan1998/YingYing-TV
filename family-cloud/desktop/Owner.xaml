@@ -1,0 +1,412 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="莹莹卫视 · 家庭管理" Width="1020" Height="858" MinWidth="840" MinHeight="520"
+        WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
+        FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#F2F7FA" Background="#0E171F">
+    <Window.Resources>
+        <SolidColorBrush x:Key="Mint" Color="#86EFD2"/>
+        <SolidColorBrush x:Key="Warn" Color="#FFBD9A"/>
+        <SolidColorBrush x:Key="Muted" Color="#A3B9C8"/>
+        <SolidColorBrush x:Key="Line" Color="#2C414F"/>
+        <Style x:Key="Heading" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="17"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Hint" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Metric" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="Margin" Value="0,3,0,0"/>
+        </Style>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="#172531"/>
+            <Setter Property="BorderBrush" Value="#263A48"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="20,17"/>
+            <Setter Property="CornerRadius" Value="15"/>
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#29404F"/>
+            <Setter Property="Foreground" Value="#ECF5F9"/>
+            <Setter Property="Padding" Value="15,9"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Name="Outline" CornerRadius="8" Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Outline" Property="BorderBrush" Value="#86EFD2"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Outline" Property="BorderBrush" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Outline" Property="Opacity" Value=".74"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Outline" Property="Opacity" Value=".47"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="{StaticResource Mint}"/>
+            <Setter Property="Foreground" Value="#082C29"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="9,5"/>
+        </Style>
+        <Style x:Key="Preset" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="#253B49"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Padding" Value="12,5"/>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Foreground" Value="#F2F7FA"/>
+            <Setter Property="CaretBrush" Value="{StaticResource Mint}"/>
+            <Setter Property="Background" Value="#101C26"/>
+            <Setter Property="BorderBrush" Value="#38505F"/>
+            <Setter Property="Padding" Value="10,7"/>
+            <Setter Property="SelectionBrush" Value="#47BFAD"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border Name="Frame" CornerRadius="8" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                            <ScrollViewer Name="PART_ContentHost" Focusable="False"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Mint}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel Name="Root" LastChildFill="True" Background="#0E171F">
+        <Border DockPanel.Dock="Top" Padding="24,14" Background="#121E28"
+                BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+            <DockPanel MaxWidth="1140">
+                <Button Name="Reload" DockPanel.Dock="Right" Padding="13,7" ToolTip="从家庭服务获取最新状态">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Stroke="#CDF7EC" StrokeThickness="1.6" StrokeLineJoin="Round"
+                              Data="M 13,6 A 6,6 0 1 0 13,10 M 13,1 L 13,6 8,6" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="刷新状态"/>
+                    </StackPanel>
+                </Button>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0" VerticalAlignment="Center">
+                    <Ellipse Name="LinkLamp" Fill="{StaticResource Muted}" Width="7" Height="7" Margin="0,0,7,0"/>
+                    <TextBlock Name="Link" Style="{StaticResource Hint}" Text="正在连接"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <Border Width="38" Height="38" Background="#103D3B" CornerRadius="11">
+                        <Path Fill="{StaticResource Mint}" Data="M 1,1 L 19,12 1,23 1,16.5 8.6,12 1,7.5 Z"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="莹莹卫视" FontWeight="Bold" FontSize="21" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                    <Border Background="#354854" Width="1" Height="20" Margin="17,0"/>
+                    <TextBlock Text="家庭管理" FontSize="17" Foreground="#C1D4DE" VerticalAlignment="Center"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Border Name="AlertBar" DockPanel.Dock="Top" Background="#362B28" Padding="24,7" Visibility="Collapsed">
+            <DockPanel MaxWidth="1140">
+                <Button Name="Review" DockPanel.Dock="Right" Background="#674836" Foreground="#FFF0DE"
+                        Content="查看并标记已读" Padding="12,5" ToolTip="展开这台设备的记录，并将它的新故障标为已读"/>
+                <TextBlock Name="AlertCount" FontWeight="SemiBold" Foreground="{StaticResource Warn}" VerticalAlignment="Center"/>
+                <TextBlock Name="AlertText" Margin="16,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            </DockPanel>
+        </Border>
+
+        <Border DockPanel.Dock="Bottom" Padding="24,10" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+            <DockPanel MaxWidth="1140">
+                <TextBlock Name="Release" DockPanel.Dock="Right" Style="{StaticResource Hint}" Margin="22,0,0,0"
+                           MaxWidth="240" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Text="家庭版本待同步"/>
+                <TextBlock Name="Feedback" Style="{StaticResource Hint}" Text="正在读取家庭设备…"/>
+            </DockPanel>
+        </Border>
+
+        <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid Name="Body" MaxWidth="1140" Margin="24,20">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="300"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" MinHeight="298"/>
+                    <RowDefinition Height="16"/>
+                    <RowDefinition Height="Auto" MinHeight="219"/>
+                </Grid.RowDefinitions>
+                <Border Style="{StaticResource Card}" Padding="12,17,12,10">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="8,0,8,6">
+                            <TextBlock Name="Count" DockPanel.Dock="Right" Foreground="{StaticResource Mint}"
+                                       VerticalAlignment="Center" FontSize="13" Text="—"/>
+                            <TextBlock Text="家庭设备" Style="{StaticResource Heading}"/>
+                        </DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Margin="8,0,8,12" Style="{StaticResource Hint}" FontSize="12"
+                                   Text="在线指 3 分钟内联系过，不代表正在播放。"/>
+                        <StackPanel Name="VersionPanel" DockPanel.Dock="Bottom" Margin="8,10,8,6" Visibility="Collapsed">
+                            <Border Height="1" Background="{StaticResource Line}"/>
+                            <DockPanel Margin="0,12,0,6">
+                                <TextBlock Name="VersionHint" DockPanel.Dock="Right" Style="{StaticResource Hint}"/>
+                                <TextBlock Text="版本分布" FontWeight="SemiBold"/>
+                            </DockPanel>
+                            <ScrollViewer MaxHeight="92" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <TextBlock Name="Versions" Style="{StaticResource Hint}" LineHeight="22"/>
+                            </ScrollViewer>
+                        </StackPanel>
+                        <Grid>
+                            <ListBox Name="Devices" Background="Transparent" BorderThickness="0" MaxHeight="364" Foreground="#F2F7FA"
+                                     SelectionMode="Single" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="选择家庭设备">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Cursor" Value="Hand"/>
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding Description}"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border Name="Row" Background="Transparent" CornerRadius="10" Padding="9,9"
+                                                            ToolTip="{Binding Description}"
+                                                            Margin="0,0,0,5" BorderBrush="Transparent" BorderThickness="1">
+                                                        <DockPanel>
+                                                            <Border Width="36" Height="39" Margin="0,0,10,0" Background="#11212D" CornerRadius="10">
+                                                                <Grid>
+                                                                    <Path Name="Screen" Stroke="#A6C5D4" StrokeThickness="1.55" StrokeLineJoin="Round"
+                                                                          Data="M1,1 H21 V15 H1 Z M7,19 H15 M11,15 V19"
+                                                                          VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                                                    <Ellipse Name="FaultLamp" Visibility="Collapsed" Width="10" Height="10"
+                                                                             VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,2,2,0"
+                                                                             Fill="{StaticResource Warn}" ToolTip="近 7 天有故障记录"/>
+                                                                </Grid>
+                                                            </Border>
+                                                            <StackPanel>
+                                                                <DockPanel>
+                                                                    <TextBlock Name="OnlineLabel" DockPanel.Dock="Right" Text="离线"
+                                                                               Style="{StaticResource Hint}" FontSize="12" Margin="6,0,0,0"/>
+                                                                    <TextBlock Text="{Binding Label}" FontSize="15" FontWeight="SemiBold"
+                                                                               TextTrimming="CharacterEllipsis"/>
+                                                                </DockPanel>
+                                                                <TextBlock Text="{Binding Summary}" Style="{StaticResource Hint}" FontSize="12"
+                                                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+                                                            </StackPanel>
+                                                        </DockPanel>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <DataTrigger Binding="{Binding Online}" Value="True">
+                                                            <Setter TargetName="OnlineLabel" Property="Text" Value="在线"/>
+                                                            <Setter TargetName="OnlineLabel" Property="Foreground" Value="{StaticResource Mint}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding HasFaults}" Value="True">
+                                                            <Setter TargetName="FaultLamp" Property="Visibility" Value="Visible"/>
+                                                        </DataTrigger>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Row" Property="Background" Value="#243745"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="Row" Property="Background" Value="#183C3F"/>
+                                                            <Setter TargetName="Row" Property="BorderBrush" Value="#3D8D81"/>
+                                                            <Setter TargetName="Screen" Property="Stroke" Value="{StaticResource Mint}"/>
+                                                            <Setter Property="Foreground" Value="{StaticResource Mint}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                                            <Setter TargetName="Row" Property="BorderBrush" Value="{StaticResource Mint}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                            </ListBox>
+                            <StackPanel Name="EmptyList" VerticalAlignment="Center" Margin="0,0,0,24">
+                                <Path Stroke="#59798B" StrokeThickness="2.2" StrokeLineJoin="Round"
+                                      Data="M1,1 H39 V27 H1 Z M12,34 H28 M20,27 V34" HorizontalAlignment="Center"/>
+                                <TextBlock Name="ListHint" Style="{StaticResource Hint}" Margin="0,15,0,0"
+                                           Text="正在同步设备…" TextAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
+                    </DockPanel>
+                </Border>
+
+                <Border Grid.Column="2" Style="{StaticResource Card}">
+                    <Grid>
+                        <StackPanel Name="Guide" VerticalAlignment="Center" Margin="4,6">
+                            <TextBlock Text="添加家庭设备" FontSize="22" FontWeight="SemiBold"/>
+                            <TextBlock Text="1    在左下方填入家人称呼，生成 8 位成员码。" TextWrapping="Wrap" Margin="0,22,0,0"/>
+                            <TextBlock Text="2    请家人打开「家庭管理」。电视从「检测更新」进入，手机和平板从「我的」进入。" TextWrapping="Wrap" Margin="0,14,0,0"/>
+                            <TextBlock Text="3    选择「输入成员码」。绑定成功后，在左侧查看设备。" TextWrapping="Wrap" Margin="0,14,0,0"/>
+                            <TextBlock Style="{StaticResource Hint}" Text="请求诊断或刷新片库时，家人可以在设备上同意或拒绝。" Margin="0,24,0,0"/>
+                        </StackPanel>
+                        <StackPanel Name="Details" Visibility="Collapsed">
+                            <DockPanel>
+                                <Button Name="Revoke" DockPanel.Dock="Right" Style="{StaticResource Quiet}"
+                                        Foreground="#FFB6AE" Content="解除绑定" Margin="6,0,0,0"/>
+                                <Grid HorizontalAlignment="Left">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Name="Title" FontSize="20" FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                    <TextBlock Name="DeviceId" Grid.Column="1" FontSize="13" Foreground="{StaticResource Muted}"
+                                               Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                </Grid>
+                            </DockPanel>
+                            <DockPanel Margin="0,4,0,13">
+                                <TextBlock Name="Presence" Style="{StaticResource Hint}" Margin="0,0,12,0"/>
+                                <TextBlock Name="DeviceStatus" Style="{StaticResource Hint}"/>
+                            </DockPanel>
+                            <Border Height="1" Background="{StaticResource Line}"/>
+                            <StackPanel Name="FaultPanel" Margin="0,12,0,12">
+                                <DockPanel>
+                                    <TextBlock Name="Reporting" Style="{StaticResource Hint}" DockPanel.Dock="Right" FontSize="12"/>
+                                    <TextBlock Text="故障记录" FontSize="15" FontWeight="SemiBold"/>
+                                    <TextBlock Text="近 7 天" Style="{StaticResource Hint}" FontSize="12" Margin="10,0,0,0"
+                                               ToolTip="最多展示最近 12 批，按收到时间排列"/>
+                                </DockPanel>
+                                <TextBlock Name="FaultSummary" Style="{StaticResource Hint}" LineHeight="21" Margin="0,6,0,0"/>
+                                <ScrollViewer Name="FaultScroll" MaxHeight="154" VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0" Visibility="Collapsed">
+                                    <ItemsControl Name="FaultRows">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="#101E28" CornerRadius="7" Padding="11,7" Margin="0,0,3,4">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Details}" Style="{StaticResource Hint}" FontSize="12"/>
+                                                        <TextBlock Text="{Binding Display}" Foreground="{StaticResource Warn}"
+                                                                   FontSize="13" TextWrapping="Wrap" LineHeight="21" Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                                <Button Name="FaultToggle" Style="{StaticResource Quiet}" Foreground="{StaticResource Mint}"
+                                        HorizontalAlignment="Left" Margin="-8,2,0,-5" Visibility="Collapsed"/>
+                            </StackPanel>
+                            <Border Height="1" Background="{StaticResource Line}"/>
+                            <DockPanel Margin="0,12,0,9">
+                                <TextBlock Name="ReportTime" Style="{StaticResource Hint}" DockPanel.Dock="Right" FontSize="12"/>
+                                <TextBlock Text="手动诊断与协助" FontSize="15" FontWeight="SemiBold"/>
+                            </DockPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Button Name="Diagnose" Style="{StaticResource Primary}" Content="请求诊断" Margin="0,0,10,0"/>
+                                <Button Name="Refresh" Content="请求刷新片库"/>
+                            </StackPanel>
+                            <TextBlock Name="Consent" Style="{StaticResource Hint}" Margin="0,8,0,0"/>
+                            <TextBlock Name="NoReport" Margin="0,8,0,0" Style="{StaticResource Hint}"
+                                       Text="暂无报告。家人同意后，这里会显示系统版本、屏幕尺寸和错误次数。"/>
+                            <StackPanel Name="Report">
+                                <UniformGrid Columns="3" Margin="0,10,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Android API" Style="{StaticResource Hint}"/>
+                                        <TextBlock Name="Api" Style="{StaticResource Metric}"/>
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="屏幕尺寸" Style="{StaticResource Hint}"/>
+                                        <TextBlock Name="Dimensions" Style="{StaticResource Metric}"/>
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="错误次数" Style="{StaticResource Hint}"/>
+                                        <TextBlock Name="Errors" Style="{StaticResource Metric}"/>
+                                    </StackPanel>
+                                </UniformGrid>
+                                <Button Name="EventToggle" HorizontalAlignment="Left" Style="{StaticResource Quiet}"
+                                        Foreground="{StaticResource Mint}" Margin="-8,5,0,-6" Content="查看诊断记录"/>
+                                <Border Name="EventPane" Background="#0E1B24" CornerRadius="8" Padding="10,6"
+                                        Visibility="Collapsed" Margin="0,10,0,0">
+                                    <ScrollViewer Name="EventScroll" MaxHeight="180" VerticalScrollBarVisibility="Auto"
+                                                  HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                                        <TextBlock Name="EventText" TextWrapping="Wrap" FontSize="12" Foreground="#CDE2EA" LineHeight="23"/>
+                                    </ScrollViewer>
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Row="2" Style="{StaticResource Card}">
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="10 分钟内有效" Style="{StaticResource Hint}" FontSize="12"/>
+                            <TextBlock Text="邀请家人" Style="{StaticResource Heading}"/>
+                        </DockPanel>
+                        <Grid Margin="0,12,0,0">
+                            <StackPanel Name="InviteEntry">
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,11">
+                                    <Button Name="FirstPreset" Style="{StaticResource Preset}" Content="成员甲"/>
+                                    <Button Name="SecondPreset" Style="{StaticResource Preset}" Content="成员乙" Margin="7,0"/>
+                                    <Button Name="Myself" Style="{StaticResource Preset}" Content="我"/>
+                                </StackPanel>
+                                <Grid Margin="0,0,0,6">
+                                    <TextBox Name="Member" MaxLength="12" Height="38" AutomationProperties.Name="家人称呼，最多 12 个字"
+                                             VerticalContentAlignment="Center"/>
+                                    <TextBlock Name="MemberHint" Style="{StaticResource Hint}" Text="也可以输入其他称呼"
+                                               Margin="12,0" IsHitTestVisible="False"/>
+                                </Grid>
+                                <Button Name="Invite" Content="生成一次性成员码" Style="{StaticResource Primary}" Margin="0,12,0,0"/>
+                            </StackPanel>
+                            <StackPanel Name="Invitation" Visibility="Collapsed">
+                                <DockPanel>
+                                    <TextBlock Name="Remaining" DockPanel.Dock="Right" Foreground="{StaticResource Mint}" FontSize="13"/>
+                                    <TextBlock Name="ForMember" TextTrimming="CharacterEllipsis" FontSize="13"/>
+                                </DockPanel>
+                                <TextBlock Name="Code" FontFamily="Consolas" FontWeight="Bold" FontSize="37" TextAlignment="Center"
+                                           Foreground="{StaticResource Mint}" Margin="0,4,0,2"/>
+                                <TextBlock Name="CodeHint" Style="{StaticResource Hint}" FontSize="12"
+                                           Text="只发给这位家人，绑定一次后失效。"/>
+                                <Button Name="Done" Style="{StaticResource Quiet}" HorizontalAlignment="Left"
+                                        Content="收起，邀请其他人" Margin="-8,4,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource Card}">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button Name="Withdraw" DockPanel.Dock="Right" Content="撤下通知" Style="{StaticResource Quiet}" Padding="8,2"/>
+                            <TextBlock Text="新集通知" Style="{StaticResource Heading}"/>
+                        </DockPanel>
+                        <TextBlock Name="Notice" Style="{StaticResource Hint}" TextTrimming="CharacterEllipsis"
+                                   TextWrapping="NoWrap" Margin="0,7,0,11" Text="尚未发布通知"/>
+                        <Grid>
+                            <TextBox Name="Draft" AutomationProperties.Name="给所有家庭设备的新集通知，最多 80 个字"
+                                     MaxLength="80" TextWrapping="Wrap" Height="61" VerticalScrollBarVisibility="Auto"/>
+                            <TextBlock Name="DraftHint" Style="{StaticResource Hint}" Margin="12,9,12,0"
+                                       Text="例如，今晚更新了两集，快去看看吧！" IsHitTestVisible="False" VerticalAlignment="Top"/>
+                        </Grid>
+                        <DockPanel Margin="0,12,0,0">
+                            <Button Name="Send" DockPanel.Dock="Right" Content="发送给所有设备"/>
+                            <TextBlock Name="Length" Style="{StaticResource Hint}" Text="0 / 80"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

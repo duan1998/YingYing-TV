@@ -1,0 +1,385 @@
+{
+  "schemaVersion": 3,
+  "id": "film-finder",
+  "version": "0.4.1",
+  "minCindyVersion": "0.1.190",
+  "name": "莹莹卫视",
+  "description": "查找用户有权使用的影视资源，按年份和片名核对分类及图片，并检查莹莹卫视片库的缺项。默认只提供链接，保存或上传须获得用户授权。",
+  "whenToUse": "查找用户有权使用的影视资源，按年份和片名核对分类及图片，并检查莹莹卫视片库的缺项。默认只提供链接，保存或上传须获得用户授权。",
+  "command": "莹莹卫视",
+  "entry": "main.js",
+  "launch": "on-demand",
+  "skill": {
+    "items": [
+      {
+        "name": "film-finder",
+        "description": "查找用户有权使用的影视资源，按年份和片名核对分类及图片，并检查莹莹卫视片库的缺项。默认只提供链接，保存或上传须获得用户授权。",
+        "dir": "skills/film-finder"
+      }
+    ]
+  },
+  "tools": [
+    {
+      "name": "find_film",
+      "description": "按片名等条件检索 Google，默认筛选带字幕的 4K 版本。mode=plan 仅生成检索链接。此工具不写入网盘。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "作品名，尽量使用已核实的正式片名。"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "已核实的别名"
+            },
+            "maxItems": 2,
+            "minItems": 0
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "4k",
+              "1080p",
+              "any"
+            ],
+            "description": "省略时必须为 4K（2160P）。仅用户明确要求改画质时才指定其他值。",
+            "default": "4k"
+          },
+          "subtitles": {
+            "type": "string",
+            "enum": [
+              "required",
+              "zh",
+              "any"
+            ],
+            "description": "省略时必须带字幕，优先中文。zh 仅中文，any 仅在用户明确表示不要求字幕时使用。",
+            "default": "required"
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "save",
+              "links"
+            ],
+            "default": "links",
+            "description": "默认 links，仅提供链接或核验结果。仅在用户授权保存时设为 save。"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "search",
+              "plan"
+            ],
+            "description": "默认 search 直接搜索，plan 只生成链接。",
+            "default": "search"
+          },
+          "variant": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3,
+            "description": "选用第几组，默认 1。"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "collect_shares",
+      "description": "从同一来源的公开文字或用户提供的内容中离线提取百度网盘链接与提取码，规范化去重。冲突码不猜，不执行验链或转存。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60000,
+            "description": "含链接的文本，保留分行。不要提交无关个人信息。"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "screen_files",
+      "description": "离线检查版本、字幕与缺集。仅在明确要求保存时用 save，得到 ready 后按授权范围交给百度网盘插件。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "作品名，尽量使用已核实的正式片名。"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "已核实的别名"
+            },
+            "maxItems": 2,
+            "minItems": 0
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "4k",
+              "1080p",
+              "any"
+            ],
+            "description": "省略时必须为 4K（2160P）。仅用户明确要求改画质时才指定其他值。",
+            "default": "4k"
+          },
+          "subtitles": {
+            "type": "string",
+            "enum": [
+              "required",
+              "zh",
+              "any"
+            ],
+            "description": "省略时必须带字幕，优先中文。zh 仅中文，any 仅在用户明确表示不要求字幕时使用。",
+            "default": "required"
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "save",
+              "links"
+            ],
+            "default": "links",
+            "description": "默认 links，仅提供链接或核验结果。仅在用户授权保存时设为 save。"
+          },
+          "year": {
+            "type": "integer",
+            "minimum": 1880,
+            "maximum": 2200,
+            "description": "已核实的作品年份，用于命名作品目录，未知省略。"
+          },
+          "existing": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 420
+            },
+            "description": "list_files 实际返回的目标作品目录文件名。未核实时省略，仅核实为空或不存在才传 []。"
+          },
+          "folder": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400,
+            "description": "原始分享内目录，供辨认片名。不得用搜索词补填。"
+          },
+          "season": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 99
+          },
+          "episodes": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9999
+            },
+            "maxItems": 300,
+            "minItems": 1
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 420,
+                  "description": "含扩展名的原始文件名"
+                },
+                "fs_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "description": "网盘返回的原始字符串 ID，勿转数字"
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 16384,
+                  "description": "仅填实测视频高度，勿由名称推断。"
+                },
+                "track": {
+                  "type": "string",
+                  "enum": [
+                    "zh",
+                    "other",
+                    "none"
+                  ],
+                  "description": "仅填实测字幕轨，未探测请省略。"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 500,
+            "minItems": 1
+          }
+        },
+        "required": [
+          "title",
+          "files"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "prepare_library",
+      "description": "查找作品海报、横幅、透明片名 Logo 和分类，按网盘清单补缺。preview 只核对公开资料。stage 须先确认入库，找片时已收集原图可用 local_art，自动下载时目录经 ghost_call 顶层 save_dir 传当前工作目录下现有的 yy-art 绝对路径。仅返回本地备妥的 uploads，逐项交给百度网盘 upload_file。回读同一目录后用 verify 校验。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 90,
+            "description": "已核实的公开片名，不含年份、路径或链接。"
+          },
+          "year": {
+            "type": "integer",
+            "minimum": 1880,
+            "maximum": 2200,
+            "description": "首映年。"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "preview",
+              "stage",
+              "verify"
+            ],
+            "default": "preview"
+          },
+          "tmdb": {
+            "type": "string",
+            "pattern": "^(tv|movie)/[1-9][0-9]{0,9}$",
+            "description": "同名歧义时，只传已核实的作品编号，仍核对片名和年份。"
+          },
+          "local_art": {
+            "type": "boolean",
+            "default": false,
+            "description": "复用本次找片取得的原图。按匹配作品的图名从 yy-art 核验，不再联网或索取额外权限。"
+          },
+          "include_logo": {
+            "type": "boolean",
+            "default": true,
+            "description": "是否检查片名字标。"
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "links",
+              "save"
+            ],
+            "description": "只给链接时传 links，不准备文件。"
+          },
+          "listing": {
+            "type": "object",
+            "description": "stage/verify 必填，本人百度网盘 list_files 完整 result，仅需保留 dir、exists、total_count、items 和每项 filename、size、isdir。不传授权信息。",
+            "properties": {
+              "dir": {
+                "type": "string"
+              },
+              "exists": {
+                "type": "boolean"
+              },
+              "total_count": {
+                "type": "integer"
+              },
+              "items": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "filename": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "type": "integer"
+                    },
+                    "isdir": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "filename"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "dir",
+              "exists",
+              "total_count",
+              "items"
+            ]
+          },
+          "expected": {
+            "type": "array",
+            "description": "verify 传本次 stage 返回的 expected 清单。",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "properties": {
+                "filename": {
+                  "type": "string",
+                  "enum": [
+                    "poster.jpg",
+                    "backdrop.jpg",
+                    "logo.png",
+                    "yingying.json"
+                  ]
+                },
+                "bytes": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 6291456
+                }
+              },
+              "required": [
+                "filename",
+                "bytes"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "title",
+          "year"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "releaseNotes": "新增片库资料补全。按片名和年份匹配竖海报、横幅、片名 Logo 和分类标签，跳过已有文件，配合百度网盘核对入库结果。"
+}

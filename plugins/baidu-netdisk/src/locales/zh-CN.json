@@ -1,0 +1,203 @@
+{
+  "name": "百度网盘",
+  "description": "解析分享、转存和整理百度网盘文件，从当前任务上传本地文件，并查看账号状态和剩余空间。",
+  "whenToUse": "需要从当前任务上传文件（如海报和背景图）到百度网盘、查看分享内容、转存资源、为莹莹卫视单部作品生成私密分享、列出和整理网盘文件、核对登录状态或容量时使用。",
+  "tools": {
+    "cancel_yytv_share": {
+      "description": "仅取消莹莹卫视单个一级作品目录的指定分享，不动原文件。默认预演，获授权后才传 dry_run=false。按当前账号分享记录精确核对，取消后回读验证。结果不含作品名、链接、提取码或任何账号和文件编号。",
+      "parameters": {
+        "/properties/title": {
+          "title": "精确目录名",
+          "description": "莹莹卫视下的一级目录名，保留年份。"
+        },
+        "/properties/link": {
+          "title": "待取消的分享链接",
+          "description": "原分享的完整 HTTPS 短链接，可省略提取码参数。不得回显。"
+        },
+        "/properties/dry_run": {
+          "title": "仅预演",
+          "description": "默认 true，仅检查该条分享。传 false 仅取消这条核验通过的分享。"
+        }
+      }
+    },
+    "create_yytv_share": {
+      "description": "核对 /莹莹卫视 下指定的单个一级作品文件夹。默认仅预演，用户明确授权后才能传 dry_run=false 为整夹创建随机 4 位提取码的私密分享。返回 title、period 和文件清单指纹 stamp，创建成功另含 link。不得自行外发，结果不明时不要自动重试。",
+      "parameters": {
+        "/properties/title": {
+          "title": "作品目录名",
+          "description": "精确目录名，例如「示例作品 (2000)」，有年份须保留。不能传路径、链接、文件编号或影视分类。"
+        },
+        "/properties/period": {
+          "title": "有效期（天）",
+          "description": "可选 1、7（默认）、30 天。仅在用户明确要求长期分享时传 0。"
+        },
+        "/properties/dry_run": {
+          "title": "仅预演",
+          "description": "默认 true，只核对目录，不生成分享。仅在用户授权分享该目录的全部内容时传 false。"
+        },
+        "/properties/expected_stamp": {
+          "title": "预演清单指纹",
+          "description": "可选。传预演返回的 64 位小写十六进制 stamp，目录内容变化时停止创建。"
+        }
+      }
+    },
+    "check_status": {
+      "description": "检查已配置的百度网盘凭证（BDUSS / STOKEN）是否有效，返回账号信息、总空间/已用/剩余空间及当前默认转存目录。"
+    },
+    "inspect_share": {
+      "description": "只读解析百度网盘分享链接（及可选 4 位提取码），不执行转存。返回分享元数据与文件列表（含 fs_id、文件名、体积、是否为视频或疑似引流广告图），便于先挑出 4K 原档或指定集数后再转存。",
+      "parameters": {
+        "/properties/url": {
+          "title": "分享链接",
+          "description": "百度网盘分享链接，可自带提取码。"
+        },
+        "/properties/pwd": {
+          "title": "提取码",
+          "description": "可选 4 位提取码（若链接中未自带）。"
+        },
+        "/properties/path": {
+          "title": "分享内子目录",
+          "description": "可选，指定要查看的分享内子目录路径；留空则查看根目录。"
+        },
+        "/properties/auto_open_single_dir": {
+          "title": "自动展开单层目录",
+          "description": "为 true（默认）且未指定 path 时，若根目录只有一个文件夹则自动向下展开最多 2 层，直接看到视频文件。"
+        }
+      }
+    },
+    "transfer_share": {
+      "description": "将百度网盘分享链接中的选定文件或目录转存到用户自己的百度网盘。默认存入插件设置页配置的目录（如 /莹莹卫视），可选自动按片名创建子文件夹。仅在用户明确要求转存/保存到网盘时调用。",
+      "parameters": {
+        "/properties/url": {
+          "title": "分享链接",
+          "description": "百度网盘分享链接。"
+        },
+        "/properties/pwd": {
+          "title": "提取码",
+          "description": "可选 4 位提取码（若链接中未自带）。"
+        },
+        "/properties/fs_ids": {
+          "title": "选定文件 fs_id 列表",
+          "description": "可选，从 inspect_share 获取的 fs_id 字符串数组，用于只转存指定文件或集数；留空则转存当前分享内容（默认自动跳过附带的小体积引流广告图）。"
+        },
+        "/properties/path": {
+          "title": "分享内子目录",
+          "description": "可选，未传 fs_ids 时指定要转存的分享内子目录路径。"
+        },
+        "/properties/target_dir": {
+          "title": "目标目录",
+          "description": "可选，指定保存到的网盘路径（如 /莹莹卫视）；留空则使用插件设置页中的默认转存目录。"
+        },
+        "/properties/subfolder": {
+          "title": "子文件夹名称",
+          "description": "可选，在目标目录下自动创建的子文件夹名（例如电影名或剧名：示例作品）。"
+        },
+        "/properties/skip_promo_images": {
+          "title": "跳过引流小图",
+          "description": "未传 fs_ids 且为 true（默认）时，若目录内存在视频或文件夹，自动跳过小于 5MB 的图片/文本广告文件。"
+        },
+        "/properties/ondup": {
+          "title": "重名处理策略",
+          "description": "目标目录已有同名文件时的处理方式：newcopy（默认，保留副本）、skip（跳过）或 overwrite（覆盖）。"
+        }
+      }
+    },
+    "list_files": {
+      "description": "列出用户百度网盘指定目录中的文件和文件夹，默认列出插件设置页配置的默认转存目录。",
+      "parameters": {
+        "/properties/dir": {
+          "title": "目录路径",
+          "description": "可选，要查看的网盘路径；留空则查看默认转存目录。"
+        },
+        "/properties/order": {
+          "title": "排序字段",
+          "description": "排序方式：time（默认，按修改时间）、name（按文件名）或 size（按大小）。"
+        },
+        "/properties/desc": {
+          "title": "降序排列",
+          "description": "为 true（默认）时按降序排列。"
+        },
+        "/properties/limit": {
+          "title": "返回条数",
+          "description": "最多返回的条目数（1–200，默认 50）。"
+        }
+      }
+    },
+    "rename_file": {
+      "description": "批量重命名用户百度网盘中的一个或多个文件/文件夹（适合整理防和谐拆字文件夹名）。",
+      "parameters": {
+        "/properties/items": {
+          "title": "重命名列表",
+          "description": "要重命名的文件或文件夹数组（1–50 项），每项包含当前完整路径 path 与新名称 newname。"
+        },
+        "/properties/items/items/properties/path": {
+          "title": "当前路径",
+          "description": "网盘中当前完整路径（如 /莹莹卫视/原文件夹名）。"
+        },
+        "/properties/items/items/properties/newname": {
+          "title": "新名称",
+          "description": "新的文件或文件夹名（不含斜杠，如 示例作品 (2000)）。"
+        }
+      }
+    },
+    "delete_files": {
+      "description": "删除用户百度网盘中的冗余文件或引流广告图（移入百度网盘回收站）。出于安全保护，禁止删除根目录或顶层目录。",
+      "parameters": {
+        "/properties/paths": {
+          "title": "要删除的路径列表",
+          "description": "要删除的文件或子目录完整路径数组（1–50 项，至少两级路径，如 /莹莹卫视/片名/广告图.jpg）。"
+        }
+      }
+    },
+    "move_files": {
+      "description": "将一个或多个文件或文件夹移动到目标目录（目标目录不存在时自动创建），适合归档已看完的剧集或移入 /Archive 目录。",
+      "parameters": {
+        "/properties/paths": {
+          "title": "源路径列表",
+          "description": "要移动的文件或子目录完整路径数组（1–50 项，至少两级路径）。"
+        },
+        "/properties/dest": {
+          "title": "目标目录",
+          "description": "移动目标路径（如 /Archive 或 /莹莹卫视/已看完）。"
+        },
+        "/properties/ondup": {
+          "title": "重名处理策略",
+          "description": "目标目录已有同名项时的处理方式：newcopy（默认）、skip、overwrite 或 fail。"
+        }
+      }
+    },
+    "upload_file": {
+      "description": "仅在用户授权上传时，读取当前任务目录中指定的一个本地文件（1 字节至 16 MiB），通过 HTTPS 上传到已连接百度网盘的现有目录。上传前查重，同名跳过，不覆盖，完成后回读核实。不改本地文件。",
+      "parameters": {
+        "/properties/local_path": {
+          "title": "本地文件",
+          "description": "工作目录内的相对路径，如 art-upload/01.jpg。仅用英文、数字、下划线、短横线和点，每段以英文、数字或下划线开头，最长 64 字符。中文路径请先复制到英文路径，网盘名称可用中文。"
+        },
+        "/properties/target_dir": {
+          "title": "网盘目标目录",
+          "description": "已有的网盘绝对目录，例如 /莹莹卫视/示例作品 (2000)。"
+        },
+        "/properties/filename": {
+          "title": "保存文件名",
+          "description": "可选，只填文件名。默认沿用原文件名。"
+        },
+        "/properties/expected_uk": {
+          "title": "预期账号 ID",
+          "description": "可选，填写 check_status 返回的 uk 数字字符串。账号不符就停止。"
+        }
+      }
+    }
+  },
+  "node": {
+    "secretBindings": {
+      "bduss": {
+        "label": "BDUSS",
+        "hint": "在浏览器打开 https://pan.baidu.com/ 登录后，按 F12 → Application → Cookies 复制 BDUSS 的值。"
+      },
+      "stoken": {
+        "label": "STOKEN",
+        "hint": "在同一 Cookies 列表中复制 pan.baidu.com 域名下的 STOKEN 的值。"
+      }
+    }
+  }
+}

@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Only explicit, optional inputs may be embedded. Never package a user's OAuth credentials.
+def optionalAssets = layout.buildDirectory.dir('generated/localAssets')
+def prepareAssets = tasks.register('prepareOptionalAssets', Sync) {
+    // This empty catalog also ensures Sync can prune any removed private files on the next build.
+    from('public-assets') {
+        include 'art/index.json', 'art/genres.tsv'
+    }
+    from(rootProject.file('private-assets')) {
+        include 'yy-family.json', 'yy-diag.bin', 'yy-relay.bin', 'yy-relay-host.txt'
+        include 'demo/tv_demo.m3u8', 'demo/demo0.ts', 'demo/demo1.ts', 'demo/demo2.ts'
+    }
+    into optionalAssets
+}
+
+android {
+    namespace 'cn.yingying.tv'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'cn.yingying.tv'
+        minSdk 19
+        targetSdk 28
+        versionCode 34
+        versionName '1.0.24'
+    }
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs = ['src', '../android-common/src']
+            res.srcDirs = ['res']
+            assets.srcDirs = [optionalAssets]
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+tasks.named('preBuild').configure { dependsOn(prepareAssets) }
+
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.4.1'
+}

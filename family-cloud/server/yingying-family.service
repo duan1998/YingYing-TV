@@ -1,0 +1,34 @@
+[Unit]
+Description=Yingying TV household management
+After=network.target
+StartLimitIntervalSec=90
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=yingying
+Group=yingying
+EnvironmentFile=/etc/yingying-tv/family.env
+StateDirectory=yingying-tv
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/yingying-family
+Restart=on-failure
+RestartSec=8
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+LockPersonality=yes
+RestrictSUIDSGID=yes
+MemoryDenyWriteExecute=yes
+
+[Install]
+WantedBy=multi-user.target

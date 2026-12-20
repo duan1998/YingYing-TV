@@ -1,0 +1,414 @@
+{
+  "schemaVersion": 3,
+  "minCindyVersion": "0.1.190",
+  "id": "baidu-netdisk",
+  "name": "Baidu Netdisk",
+  "description": "Inspect shares, save and organize files, upload local files to Baidu Netdisk, and check account storage.",
+  "whenToUse": "Inspect or save Baidu Netdisk shares, create a private share for one 莹莹卫视 title, upload files from the current workspace such as posters and backdrops, manage cloud files, or check sign-in and quota.",
+  "version": "1.5.2",
+  "releaseNotes": "支持精确核对并取消莹莹卫视单个作品文件夹的指定分享。默认只核对，实际取消后重新核验，不改动网盘文件。",
+  "entry": "main.js",
+  "launch": "on-demand",
+  "command": "baidupan",
+  "locales": {
+    "en": "locales/en.json",
+    "zh-CN": "locales/zh-CN.json"
+  },
+  "settingsHtml": "settings.html",
+  "setup": {
+    "requires": []
+  },
+  "tools": [
+    {
+      "name": "cancel_yytv_share",
+      "description": "Preview cancellation of exactly one existing 莹莹卫视 folder share. Pass dry_run=false only for an authorized cancellation. Checks the signed-in owner's sharing records before and after cancellation. Never returns titles, links, passwords, account data or file IDs. Does not alter original files.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "title": "Exact folder name",
+            "description": "One exact direct child folder of /莹莹卫视, including the year when present."
+          },
+          "link": {
+            "type": "string",
+            "minLength": 30,
+            "maxLength": 150,
+            "title": "Existing share URL",
+            "description": "Exact HTTPS short link of the share to cancel. The optional password query may be omitted. Do not echo it."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "default": true,
+            "title": "Preview only",
+            "description": "Defaults to true. Set false only to cancel the one verified share."
+          }
+        },
+        "required": [
+          "title",
+          "link"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "create_yytv_share",
+      "description": "Validate one exact media folder directly under /莹莹卫视. Preview by default. Only with explicit authorization, dry_run=false creates a private share of the entire folder with a random four-character extraction code. Returns title, period and the stable directory stamp, plus link on creation. Never send the link to others or retry an uncertain result automatically.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "title": "Title folder",
+            "description": "Exact folder name including the year when present, e.g. 示例作品 (2000). No paths, links, IDs or categories."
+          },
+          "period": {
+            "type": "integer",
+            "enum": [
+              1,
+              7,
+              30,
+              0
+            ],
+            "default": 7,
+            "title": "Validity in days",
+            "description": "1, 7 (default), or 30 days. Use 0 for long-term sharing only if explicitly requested."
+          },
+          "dry_run": {
+            "type": "boolean",
+            "default": true,
+            "title": "Preview only",
+            "description": "Defaults to true. Checks the folder without creating a link. Pass false only when authorized to share all contents of this folder."
+          },
+          "expected_stamp": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Expected folder stamp",
+            "description": "Optional 64-character lowercase hex stamp from a preview. Stop before creating the share if contents have changed."
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "check_status",
+      "description": "Check whether the configured Baidu Netdisk credentials (BDUSS/STOKEN) are valid, and return account info, storage quota (total/used/free), and the current default transfer folder.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "inspect_share",
+      "description": "Inspect a Baidu Netdisk share link (and optional 4-character extraction code) without saving anything. Returns share metadata and file/folder list with fs_id, filename, size, and whether each item is a video or likely promotional image. Use this first to pick exact 4K/HD files or episodes before calling transfer_share.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Share URL",
+            "description": "Baidu Netdisk share URL with optional extraction code."
+          },
+          "pwd": {
+            "type": "string",
+            "title": "Extraction code",
+            "description": "Optional 4-character extraction code if not already included in the URL."
+          },
+          "path": {
+            "type": "string",
+            "title": "Subfolder path",
+            "description": "Optional subfolder path inside the share to list instead of root."
+          },
+          "auto_open_single_dir": {
+            "type": "boolean",
+            "title": "Auto-open single folder",
+            "description": "When true (default) and path is omitted, automatically opens a single wrapper folder (up to 2 levels) so actual video files are immediately visible."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    {
+      "name": "transfer_share",
+      "description": "Save selected files or folders from a Baidu Netdisk share link into the user's Baidu Netdisk. Uses the default folder configured in plugin settings (e.g. /莹莹卫视) unless target_dir is provided, and can automatically create a named subfolder (such as the movie or series title). Only call this when the user explicitly asks to transfer or save files into their Baidu Netdisk.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Share URL",
+            "description": "Baidu Netdisk share URL."
+          },
+          "pwd": {
+            "type": "string",
+            "title": "Extraction code",
+            "description": "Optional 4-character extraction code if not in the URL."
+          },
+          "fs_ids": {
+            "type": "array",
+            "title": "Selected file IDs",
+            "description": "Optional array of fs_id strings from inspect_share to transfer only specific files/episodes. If omitted, transfers items from the share (skipping small promotional images by default when video files exist).",
+            "items": {
+              "type": "string"
+            }
+          },
+          "path": {
+            "type": "string",
+            "title": "Share subfolder path",
+            "description": "Optional subfolder path inside the share when fs_ids is omitted."
+          },
+          "target_dir": {
+            "type": "string",
+            "title": "Target directory",
+            "description": "Optional destination path in your Baidu Netdisk (e.g. /莹莹卫视). Omit to use the default directory configured in plugin settings."
+          },
+          "subfolder": {
+            "type": "string",
+            "title": "Subfolder name",
+            "description": "Optional subfolder name created under target_dir (e.g. the movie or drama title such as Sample Movie or Sample Series)."
+          },
+          "skip_promo_images": {
+            "type": "boolean",
+            "title": "Skip small promo files",
+            "description": "When fs_ids is omitted and true (default), skips small (<5MB) image/text promotional files if videos or folders exist alongside them."
+          },
+          "ondup": {
+            "type": "string",
+            "title": "Duplicate handling",
+            "description": "How to handle duplicate filenames: newcopy (default), skip, or overwrite.",
+            "enum": [
+              "newcopy",
+              "skip",
+              "overwrite"
+            ]
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    {
+      "name": "list_files",
+      "description": "List files and folders inside a directory in the user's Baidu Netdisk. Defaults to the configured transfer folder (e.g. /莹莹卫视).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "title": "Directory path",
+            "description": "Optional Baidu Netdisk path to list. Omit to list the default transfer directory."
+          },
+          "order": {
+            "type": "string",
+            "title": "Sort field",
+            "description": "Sort by time (default), name, or size.",
+            "enum": [
+              "time",
+              "name",
+              "size"
+            ]
+          },
+          "desc": {
+            "type": "boolean",
+            "title": "Descending order",
+            "description": "Sort descending when true (default)."
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Max items",
+            "description": "Maximum number of items to return (1-200, default 50)."
+          }
+        }
+      }
+    },
+    {
+      "name": "rename_file",
+      "description": "Rename one or more files or folders in the user's Baidu Netdisk (for example, cleaning up obfuscated anti-censorship folder names).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "title": "Rename items",
+            "description": "List of files or folders to rename (1-50 items), each with full current path and desired new name (filename only, no slashes).",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "title": "Current path",
+                  "description": "Full current path in Baidu Netdisk (e.g. /莹莹卫视/old-folder)."
+                },
+                "newname": {
+                  "type": "string",
+                  "title": "New name",
+                  "description": "New file or folder name without slashes (e.g. 示例作品 (2000))."
+                }
+              },
+              "required": [
+                "path",
+                "newname"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      }
+    },
+    {
+      "name": "delete_files",
+      "description": "Delete redundant or promotional files/folders in the user's Baidu Netdisk (moves them to Baidu Netdisk recycle bin). Refuses deleting root or top-level directories for safety.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "title": "File paths to delete",
+            "description": "Full paths of files or subfolders to delete (1-50 items, must be at least 2 levels deep such as /莹莹卫视/片名/广告图.jpg).",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "paths"
+        ]
+      }
+    },
+    {
+      "name": "move_files",
+      "description": "Move one or more files or folders into a destination folder in Baidu Netdisk (auto-creates destination folder if missing). Ideal for archiving watched shows or moving redundant files into /Archive.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "title": "Source paths",
+            "description": "Full paths of files or subfolders to move (1-50 items, at least 2 levels deep).",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dest": {
+            "type": "string",
+            "title": "Destination folder",
+            "description": "Target directory path (e.g. /Archive or /莹莹卫视/已看完)."
+          },
+          "ondup": {
+            "type": "string",
+            "title": "Duplicate handling",
+            "description": "Duplicate handling: newcopy (default), skip, overwrite, or fail.",
+            "enum": [
+              "newcopy",
+              "skip",
+              "overwrite",
+              "fail"
+            ]
+          }
+        },
+        "required": [
+          "paths",
+          "dest"
+        ]
+      }
+    },
+    {
+      "name": "upload_file",
+      "description": "Read a user-selected local file in the current workspace (1 byte to 16 MiB) and upload it via HTTPS to an existing folder in the configured Baidu Netdisk account. Only for authorized uploads. Checks for duplicates first, never overwrites, verifies the result. No local writes.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "local_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "title": "Workspace file",
+            "description": "Relative task path like art-upload/01.jpg. Use ASCII letters, digits, underscore, dot and hyphen only. Start each segment with an alphanumeric or underscore. Max 64 characters per segment. Stage other paths under a simple local name and use filename to keep the original cloud name."
+          },
+          "target_dir": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "title": "Netdisk folder",
+            "description": "Existing absolute folder, e.g. /莹莹卫视/示例作品 (2000)."
+          },
+          "filename": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "title": "Save as",
+            "description": "Optional single filename. Defaults to the original name."
+          },
+          "expected_uk": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 24,
+            "title": "Expected account ID",
+            "description": "Optional account ID from check_status as a decimal string. Abort on mismatch.",
+            "pattern": "^[0-9]+$"
+          }
+        },
+        "required": [
+          "local_path",
+          "target_dir"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "node": {
+    "entry": "node/worker.cjs",
+    "protocol": "json-rpc-stdio",
+    "lifecycle": "on-demand",
+    "idleTimeoutSeconds": 120,
+    "inheritEnv": false,
+    "secretBindings": [
+      {
+        "key": "bduss",
+        "label": "BDUSS",
+        "hint": "Paste the BDUSS cookie value from https://pan.baidu.com/ (DevTools -> Application -> Cookies).",
+        "url": "https://pan.baidu.com/",
+        "methods": [
+          "pan/status",
+          "pan/create_yytv_share",
+          "pan/cancel_yytv_share",
+          "pan/transfer_share",
+          "pan/list_files",
+          "pan/rename_file",
+          "pan/delete_files",
+          "pan/move_files",
+          "pan/upload_file"
+        ]
+      },
+      {
+        "key": "stoken",
+        "label": "STOKEN",
+        "hint": "Paste the STOKEN cookie value from https://pan.baidu.com/ (DevTools -> Application -> Cookies).",
+        "url": "https://pan.baidu.com/",
+        "methods": [
+          "pan/status",
+          "pan/create_yytv_share",
+          "pan/cancel_yytv_share",
+          "pan/transfer_share",
+          "pan/list_files",
+          "pan/rename_file",
+          "pan/delete_files",
+          "pan/move_files",
+          "pan/upload_file"
+        ]
+      }
+    ]
+  }
+}
