@@ -113,7 +113,7 @@ func TestHousehold(t *testing.T) {
 }
 func TestOneUse(t *testing.T) {
 	s, _ := load(filepath.Join(t.TempDir(), "test"), "", hash("test"))
-	s.invites["01000123"] = invite{"test", s.now() + 500}
+	s.invites["01000123"] = invite{member: "test", until: s.now() + 500}
 	var wg sync.WaitGroup
 	results := make(chan int, 6)
 	for i := 0; i < 6; i++ {

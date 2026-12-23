@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url'
 const cwd=fileURLToPath(new URL('../',import.meta.url))
 const git=(...args)=>execFileSync('git',args,{cwd,windowsHide:true,maxBuffer:8*1024*1024})
 const index=git('ls-files','--stage','-z').toString().split('\0').filter(Boolean)
-const allowed=/\.(?:gitignore|gitattributes|md|java|xml|gradle|properties|tsv|cs|ps1|xaml|mod|go|service|js|cjs|mjs|html|rsp|env\.example)$/
+const allowed=/\.(?:gitignore|gitattributes|md|java|xml|gradle|properties|tsv|cs|ps1|xaml|mod|go|service|js|cjs|mjs|html|css|rsp|env\.example)$/
 const json=/^(?:plugins\/(?:film-finder|baidu-netdisk)\/src\/(?:ghost|locales\/(?:en|zh-CN))|android-tv\/public-assets\/art\/index)\.json$/
 const checks=[
   ['private key',/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/],
@@ -24,7 +24,7 @@ for(const row of index){
  const m=/^100(?:644|755) ([a-f0-9]+) 0\t(.+)$/u.exec(row)
  if(!m){issue('index','non-regular file or unresolved conflict');continue}
  const [,sha,f]=m
- if(!allowed.test(f)&&!json.test(f)||/(?:^|\/)(?:private-assets|node_modules|private-tools|\.verify|out|build|dist|\.env|\.gradle|local\.properties)(?:\/|$)/.test(f)){
+ if(!allowed.test(f)&&!json.test(f)&&!/^android-build\/(?:prepare_audio\.py|audio\.sha256list)$/.test(f)&&!/^windows-family\/media\/(?:vlc-modules|COPYING|NOTICE)\.txt$/.test(f)||/(?:^|\/)(?:private-assets|node_modules|private-tools|\.verify|out|build|dist|\.env|\.gradle|local\.properties)(?:\/|$)/.test(f)){
    issue(f,'unexpected file');continue
  }
  const buf=git('cat-file','blob',sha)

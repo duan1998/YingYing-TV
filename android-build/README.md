@@ -11,7 +11,7 @@
 
 ## 本地构建
 
-1. 安装 JDK 17 和 Gradle 8.9，确认 `gradle --version` 使用 JDK 17。仓库不附带预编译工具和 Gradle Wrapper。
+1. 准备 Python 3.9+ 和 curl，并安装 JDK 17 和 Gradle 8.9，确认 `gradle --version` 使用 JDK 17。仓库不附带预编译工具和 Gradle Wrapper。
 2. 在 Android Studio 的 SDK Manager 安装 Android SDK Platform 35 和 Build Tools 34.0.0。将 `ANDROID_HOME` 指向 SDK 目录，或在 `android-build/local.properties` 填写本机的 `sdk.dir`。
 3. 在仓库根目录运行以下命令。也可以用 Android Studio 打开 `android-build` 文件夹。首次构建需要联网下载 Gradle 插件与 Maven 依赖。
 
@@ -19,7 +19,11 @@
 gradle -p android-build :android-tv:assembleDebug :android-phone:assembleDebug compileDiagnostics
 ```
 
-Gradle 使用 Google Maven、Maven Central 和插件仓库获取依赖。具体版本见 [Android Gradle 插件 8.7.3 兼容说明](https://developer.android.com/build/releases/agp-8-7-0-release-notes) 和 [AndroidX Media3 依赖说明](https://developer.android.com/jetpack/androidx/releases/media3)。播放器使用 `media3-exoplayer:1.4.1`。
+Gradle 使用 Google Maven、Maven Central 和插件仓库获取依赖。具体版本见 [Android Gradle 插件 8.7.3 兼容说明](https://developer.android.com/build/releases/agp-8-7-0-release-notes) 和 [AndroidX Media3 依赖说明](https://developer.android.com/jetpack/androidx/releases/media3)。播放器使用 `media3-exoplayer:1.4.1`。构建会运行 `prepare_audio.py`，按 `audio.sha256list` 校验 Media3 1.4.1 音频桥接源码及 Jellyfin 的 FFmpeg 包，只提取四种 ABI 的音频 JNI 库。可用 `-Ppython=python3` 指定解释器。首次下载后可执行 `python android-build/prepare_audio.py` 离线复核缓存。分发应用前请检查所用 FFmpeg 构建和第三方依赖的许可要求。
+
+### 自动跳过片头片尾
+
+剧集默认开启自动跳过。播放器从作品目录下的 `YYTV-首尾` 读取与文件编号和大小匹配的时间点。可按剧手动设置时长，手动设置优先。没有可靠时间点且没设时长时保留完整播放。片头跳过后可在 6 秒内重看，片尾倒计时 5 秒内可选择保留。时间点生成见[插件说明](../plugins/README.md)。
 
 本地调试 APK 输出到 `android-tv/build/outputs/apk/debug/android-tv-debug.apk` 和 `android-phone/build/outputs/apk/debug/android-phone-debug.apk`。使用本机调试签名。正式发布请使用自己的发布密钥并妥善保管。包名和签名都一致才能直接覆盖已有安装。
 

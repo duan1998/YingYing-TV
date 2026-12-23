@@ -8,7 +8,7 @@ final class PlayRules {
     private static final int[] QUALITIES={ORIGINAL,1080,720};
     private final SharedPreferences prefs;
     int quality;
-    boolean autoplay;
+    boolean autoplay,autoSkip;
     boolean preview,night,recap;
     int speed,guard,font,color,vertical;
     private int silentEpisodes;
@@ -42,6 +42,7 @@ final class PlayRules {
         quality=savedQuality==null?validQuality(defaultQuality):
                 "0".equals(savedQuality)?ORIGINAL:"720".equals(savedQuality)?720:1080;
         autoplay=!"off".equals(prefs.getString("autoplay","on"));
+        autoSkip=!"off".equals(prefs.getString("autoSkip","on"));
         speed=rate(saved("speed",100,75,200));guard=saved("guard",3,0,6);
         night=saved("night",0,0,1)!=0;recap=saved("recap",0,0,1)!=0;
         font=saved("font",1,0,FONT.length-1);color=saved("color",0,0,COLORS.length-1);
@@ -49,37 +50,52 @@ final class PlayRules {
     }
     static final class Settings {
         int quality,speed,guard,font,color,vertical,intro,outro,timer=-2,version,audio=-2,subtitle=-2,delay;
-        boolean autoplay,night,recap,preview,bookmark,pickFile;
+        boolean autoplay,night,recap,preview,bookmark,pickFile,autoSkip;
+        final boolean series;
+        boolean manualSkip;
+        EpisodeMarkers detected;
         final String show;
         PlayMarks.Mark jump;
         Settings(PlayRules rules,String selected){
+            this(rules,selected,selected!=null,false);
+        }
+        Settings(PlayRules rules,String selected,boolean episodic,boolean anime){
             show=selected;quality=rules.quality;speed=rules.speed;guard=rules.guard;
             font=rules.font;color=rules.color;vertical=rules.vertical;
             autoplay=rules.autoplay;night=rules.night;recap=rules.recap;preview=rules.preview;
-            if(show!=null){intro=rules.skip(show,true);outro=rules.skip(show,false);}
+            autoSkip=rules.autoSkip;series=episodic&&show!=null;
+            if(series){
+                intro=rules.skip(show,true);outro=rules.skip(show,false);
+                // Older builds wrote two zeros even when only a subtitle option changed.
+                manualSkip=intro!=0||outro!=0||"1".equals(rules.prefs.getString("customSkip:"+show,""));
+            }
         }
+        boolean adjusted(){return series&&(manualSkip||intro!=0||outro!=0);}
+        void resetSkip(){manualSkip=false;intro=outro=0;}
     }
     void apply(Settings s){
         save(s.quality,s.autoplay);
         speed=rate(s.speed);guard=s.guard;font=s.font;color=s.color;vertical=s.vertical;
-        night=s.night;recap=s.recap;preview=s.preview;
+        night=s.night;recap=s.recap;preview=s.preview;autoSkip=s.autoSkip;
         SharedPreferences.Editor e=prefs.edit();
         e.putString("speed",""+speed).putString("guard",""+guard).putString("font",""+font);
         e.putString("color",""+color).putString("vertical",""+vertical);
         e.putString("night",night?"1":"0").putString("recap",recap?"1":"0");
-        if(s.show!=null)e.putString("head:"+s.show,""+s.intro).putString("tail:"+s.show,""+s.outro);
+        e.putString("autoSkip",autoSkip?"on":"off");
+        if(s.series){
+            if(s.adjusted())e.putString("head:"+s.show,""+s.intro).putString("tail:"+s.show,""+s.outro)
+                    .putString("customSkip:"+s.show,"1");
+            else e.remove("head:"+s.show).remove("tail:"+s.show).remove("customSkip:"+s.show);
+        }
         e.apply();
     }
-    int skip(String show,boolean head){return show==null?0:saved((head?"head:":"tail:")+show,0,0,480);}
-    int initial(String show,int resume,int manual,boolean fromStart){
+    int skip(String show,boolean head){return show==null?0:saved((head?"head:":"tail:")+show,0,0,EpisodeSkip.MAX_SECONDS);}
+    // Only restore an explicit position. EpisodeSkip waits for the real duration.
+    int initial(int resume,int manual,boolean fromStart){
         if(manual>=0)return manual;
         if(fromStart||preview)return 0;
         if(resume>=3000)return recap?Math.max(0,resume-15000):resume;
-        return skip(show,true)*1000;
-    }
-    static boolean shouldSkipEnd(int position,int duration,int seconds){
-        int tail=seconds*1000;
-        return tail>0&&duration>tail+30000&&position>=duration-tail&&position<duration;
+        return 0;
     }
     static int seekStep(int count){
         return count<4?15:count<12?30:count<26?60:120;

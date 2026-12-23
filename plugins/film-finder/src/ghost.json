@@ -1,11 +1,11 @@
 {
   "schemaVersion": 3,
   "id": "film-finder",
-  "version": "0.4.1",
+  "version": "0.7.1",
   "minCindyVersion": "0.1.190",
   "name": "莹莹卫视",
   "description": "查找用户有权使用的影视资源，按年份和片名核对分类及图片，并检查莹莹卫视片库的缺项。默认只提供链接，保存或上传须获得用户授权。",
-  "whenToUse": "查找用户有权使用的影视资源，按年份和片名核对分类及图片，并检查莹莹卫视片库的缺项。默认只提供链接，保存或上传须获得用户授权。",
+  "whenToUse": "用户委托找电影、剧集、动漫，或给莹莹卫视片库补海报、横幅、片名 Logo、分类标签和核对缺图时使用。找片默认 4K，国语版字幕可选，外语版须有字幕，配合百度网盘转存。仅讨论、推荐、举例时不转存。 支持抽帧验字幕，预览先验和入库后自动复验。 支持按季补齐每集的片头片尾跳点。",
   "command": "莹莹卫视",
   "entry": "main.js",
   "launch": "on-demand",
@@ -52,15 +52,26 @@
             "description": "省略时必须为 4K（2160P）。仅用户明确要求改画质时才指定其他值。",
             "default": "4k"
           },
+          "audioLanguage": {
+            "type": "string",
+            "enum": [
+              "mandarin",
+              "foreign",
+              "unknown"
+            ],
+            "default": "unknown",
+            "description": "mandarin 表示确认含国语（普通话）对白，foreign 表示非国语，未知用 unknown。检索传目标版本，筛选按该来源实际版本重新确认，不凭国别、中文片名或字幕推测。"
+          },
           "subtitles": {
             "type": "string",
             "enum": [
+              "auto",
               "required",
               "zh",
               "any"
             ],
-            "description": "省略时必须带字幕，优先中文。zh 仅中文，any 仅在用户明确表示不要求字幕时使用。",
-            "default": "required"
+            "description": "默认 auto。确认国语音轨时字幕可选，其他情况必须有字幕，优先中文。required 强制字幕，zh 强制中文字幕，any 仅对已确认的国语有效。",
+            "default": "auto"
           },
           "delivery": {
             "type": "string",
@@ -114,7 +125,7 @@
     },
     {
       "name": "screen_files",
-      "description": "离线检查版本、字幕与缺集。仅在明确要求保存时用 save，得到 ready 后按授权范围交给百度网盘插件。",
+      "description": "逐集筛选并核对字幕。要求先验再存时 verifyBeforeTransfer=true，每个视频必须携带同 ID 同文件的预览 OCR 结果。4K 文件名标注与实测分开，画面待核不能放行。仅当 delivery.status=ready 时按小批次交给百度网盘，转存后自动验字幕。此工具不写入网盘。 剧集入库后同时核对 skip_check。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -145,15 +156,26 @@
             "description": "省略时必须为 4K（2160P）。仅用户明确要求改画质时才指定其他值。",
             "default": "4k"
           },
+          "audioLanguage": {
+            "type": "string",
+            "enum": [
+              "mandarin",
+              "foreign",
+              "unknown"
+            ],
+            "default": "unknown",
+            "description": "mandarin 表示确认含国语（普通话）对白，foreign 表示非国语，未知用 unknown。检索传目标版本，筛选按该来源实际版本重新确认，不凭国别、中文片名或字幕推测。"
+          },
           "subtitles": {
             "type": "string",
             "enum": [
+              "auto",
               "required",
               "zh",
               "any"
             ],
-            "description": "省略时必须带字幕，优先中文。zh 仅中文，any 仅在用户明确表示不要求字幕时使用。",
-            "default": "required"
+            "description": "默认 auto。确认国语音轨时字幕可选，其他情况必须有字幕，优先中文。required 强制字幕，zh 强制中文字幕，any 仅对已确认的国语有效。",
+            "default": "auto"
           },
           "delivery": {
             "type": "string",
@@ -224,6 +246,15 @@
                   "maximum": 16384,
                   "description": "仅填实测视频高度，勿由名称推断。"
                 },
+                "audioLanguage": {
+                  "type": "string",
+                  "enum": [
+                    "mandarin",
+                    "foreign",
+                    "unknown"
+                  ],
+                  "description": "该集实际对白语言，优先于整批设置。混合版本逐项填，不能确定时填 unknown。"
+                },
                 "track": {
                   "type": "string",
                   "enum": [
@@ -232,6 +263,81 @@
                     "none"
                   ],
                   "description": "仅填实测字幕轨，未探测请省略。"
+                },
+                "subtitleProbe": {
+                  "type": "object",
+                  "properties": {
+                    "method": {
+                      "type": "string",
+                      "enum": [
+                        "windows_ocr_v1"
+                      ]
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "netdisk",
+                        "share_preview"
+                      ]
+                    },
+                    "fs_id": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,19}$"
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 245
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "zh_visible",
+                        "inconclusive",
+                        "unavailable"
+                      ]
+                    },
+                    "sampled": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 48
+                    },
+                    "matched": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 48
+                    },
+                    "distinct": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 48
+                    },
+                    "times": {
+                      "type": "array",
+                      "items": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 86400
+                      },
+                      "maxItems": 12
+                    },
+                    "reason": {
+                      "type": "string",
+                      "maxLength": 60
+                    }
+                  },
+                  "required": [
+                    "method",
+                    "source",
+                    "fs_id",
+                    "name",
+                    "status",
+                    "sampled",
+                    "matched",
+                    "distinct",
+                    "times"
+                  ],
+                  "additionalProperties": false,
+                  "description": "仅原样传入百度网盘 preview_subtitles 或 probe_subtitles 结果中的单个视频记录。不根据文案、片名或别集结果推断。"
                 }
               },
               "required": [
@@ -241,6 +347,10 @@
             },
             "maxItems": 500,
             "minItems": 1
+          },
+          "verifyBeforeTransfer": {
+            "type": "boolean",
+            "description": "用户要求先验后存时为 true，只有本次同一文件试看证据充分才可纳入转存。"
           }
         },
         "required": [
@@ -379,7 +489,50 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "plan_segments",
+      "description": "将目标作品清单按季和集号分组，生成百度网盘 probe_segments 只读比对批次。用于片头片尾补齐或待处理集数续验。不会上传或转存。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "maxLength": 900,
+            "description": "已核对的 /莹莹卫视/ 作品目录。"
+          },
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2000,
+            "description": "同一目标目录的文件名与字符串 ID，仅视频参与比对。",
+            "items": {
+              "type": "object",
+              "properties": {
+                "filename": {
+                  "type": "string",
+                  "maxLength": 245
+                },
+                "fs_id": {
+                  "type": "string",
+                  "pattern": "^[1-9][0-9]{0,19}$"
+                }
+              },
+              "required": [
+                "filename",
+                "fs_id"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "dir",
+          "files"
+        ],
+        "additionalProperties": false
+      }
     }
   ],
-  "releaseNotes": "新增片库资料补全。按片名和年份匹配竖海报、横幅、片名 Logo 和分类标签，跳过已有文件，配合百度网盘核对入库结果。"
+  "releaseNotes": "同季先验前、中、后三集，首尾分别复用。遇到集号大幅断档先分组，长篇中途换片头时再按连续集段核验。保留已有实测跳点和逐集字幕核验。"
 }

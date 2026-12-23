@@ -23,13 +23,14 @@ android {
         applicationId 'cn.yingying.tv'
         minSdk 19
         targetSdk 28
-        versionCode 34
-        versionName '1.0.24'
+        versionCode 38
+        versionName '1.0.28'
     }
     sourceSets {
         main {
             manifest.srcFile 'AndroidManifest.xml'
-            java.srcDirs = ['src', '../android-common/src']
+            java.srcDirs = ['src', '../android-common/src', rootProject.file('build/ffmpeg/audio')]
+            jniLibs.srcDirs = [rootProject.file('build/ffmpeg/lib')]
             res.srcDirs = ['res']
             assets.srcDirs = [optionalAssets]
         }
@@ -39,8 +40,14 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 }
-tasks.named('preBuild').configure { dependsOn(prepareAssets) }
+// Compile the 1.4.1 audio bridge only. The newer AAR also contains incompatible Java classes.
+def prepareAudio = tasks.register('prepareAudio', Exec) {
+    workingDir rootProject.projectDir
+    commandLine providers.gradleProperty('python').getOrElse('python'), 'prepare_audio.py', '--fetch'
+}
+tasks.named('preBuild').configure { dependsOn(prepareAssets, prepareAudio) }
 
 dependencies {
+
     implementation 'androidx.media3:media3-exoplayer:1.4.1'
 }

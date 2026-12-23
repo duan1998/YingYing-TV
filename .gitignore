@@ -85,3 +85,7 @@ yy-art/
 *.ico
 Thumbs.db
 .DS_Store
+yy-app.json
+!windows-family/media/COPYING.txt
+!windows-family/media/NOTICE.txt
+!windows-family/media/vlc-modules.txt

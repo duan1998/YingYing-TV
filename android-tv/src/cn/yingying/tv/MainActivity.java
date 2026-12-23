@@ -57,11 +57,18 @@ public final class MainActivity extends Activity {
     History history;
     PlayRules rules;
     private PlayOptions options;
+    private EpisodeSkip episodeSkip;
+    private volatile Thread markerReader;
+    private TextView skipNotice;
+    private int skipAction;
+    private String keepCreditsFor;
+    private boolean jumpedIntro;
     private Handler timerHandler;
     private boolean openingStream,buffering;
     private int lastPosition;
     private PlayScrub scrub;
     private PlaySubtitles external;
+    private final CaptionPreference captionPreference=new CaptionPreference();
     private MediaPlayer media;
     private TextView captions;
     private String selectedSubtitle;
@@ -76,15 +83,66 @@ public final class MainActivity extends Activity {
             if(video==null||!ready||demoMode||completed)return;
             int pos=video.getCurrentPosition(),duration=video.getDuration();
             if(renderingFile&&external!=null)cue(external.at(pos-delayMs));
-            if(options==null&&!askedToPause&&!buffering&&video.isPlaying()){
-                if(PlayRules.shouldSkipEnd(pos,duration,rules.skip(playing.path,false))){
-                    finishEpisode(pos,duration);return;
+            boolean running=foreground&&firstFrame&&options==null&&!askedToPause&&!buffering
+                    &&(playerTouch==null||!playerTouch.scrubbing())&&video.isPlaying();
+            int action=EpisodeSkip.NONE;
+            if(running&&episodeSkip!=null){
+                if(episodeSkip.pending())tryIntro(video,pos,duration);
+                action=episodeSkip.update(pos,duration,appliedRate,SystemClock.elapsedRealtime());
+                if(action==EpisodeSkip.FINISH){finishEpisode(pos,duration);return;}
+                if(action==EpisodeSkip.SKIP_CREDITS){
+                    seekStart=lastPosition=episodeSkip.afterCredits();
+                    seekGuard=SystemClock.elapsedRealtime()+10000;
+                    video.seekTo(seekStart);
+                    action=EpisodeSkip.NONE;
                 }
             }
-            handler.postDelayed(this,renderingFile?180:650);
+            skipNotice(action);
+            handler.postDelayed(this,renderingFile?180:action!=EpisodeSkip.NONE?250:500);
         }
     };
-    private PlayMarks marks(){return new PlayMarks(history.store,playing==null?null:playing.path);}
+    private PlayRules.Settings playbackSettings(Library.Show show,Library.Episode episode){
+        String genre=show==null?"":Art.get(this,show).genre;
+        return new PlayRules.Settings(rules,show==null?null:show.path,
+                EpisodeSkip.series(show,episode,queue==null?0:queue.size(),genre),
+                show!=null&&MediaTags.anime(show,genre));
+    }
+    private void tryIntro(VideoView view,int position,int duration){
+        if(episodeSkip==null||!episodeSkip.pending())return;
+        int target=episodeSkip.startAt(position,duration);
+        if(target==0)return;
+        jumpedIntro=true;seekStart=lastPosition=target;
+        seekGuard=SystemClock.elapsedRealtime()+10000;
+        view.seekTo(target);
+    }
+    private void skipNotice(int action){
+        if(action==skipAction||skipNotice==null)return;
+        skipAction=action;
+        if(action==EpisodeSkip.NONE){skipNotice.setVisibility(View.GONE);return;}
+        String confirm=touchScreen?"点此":"按确定";
+        skipNotice.setText(action==EpisodeSkip.UNDO?"已跳过片头   ·   "+confirm+"重看":
+                action+" 秒后跳过片尾   ·   "+confirm+"保留");
+        skipNotice.setVisibility(View.VISIBLE);
+    }
+    private void manualSeek(int target){
+        skipNotice(EpisodeSkip.NONE);
+        if(episodeSkip!=null&&video!=null){
+            episodeSkip.manual(target,video.getDuration());
+            if(episodeSkip.keepingTail())keepCreditsFor=queue.get(index).path;
+        }
+    }
+    private void keepScene(){
+        if(!ready||video==null||episodeSkip==null||options!=null||!foreground)return;
+        rules.interaction();
+        if(skipAction==EpisodeSkip.UNDO){
+            jumpedIntro=false;seekStart=lastPosition=episodeSkip.replayAt();seekFromTouch(seekStart);
+            info("重看片头");
+        }else if(skipAction>0){
+            episodeSkip.preserveTail();keepCreditsFor=queue.get(index).path;
+            skipNotice(EpisodeSkip.NONE);info("本集保留片尾");
+        }
+    }
+    private PlayMarks marks(){return new PlayMarks(history.store,playing==null?null:history.progressKey(playing.path));}
     private void resumePlayback(VideoView v){
         if(!foreground||v!=video){askedToPause=true;return;}
         v.start();
@@ -111,9 +169,10 @@ public final class MainActivity extends Activity {
     private long seekGuard;
     String nowPlaying="";
     private final Runnable checkpoint=new Runnable(){
-        public void run(){if(video!=null&&!demoMode){remember();handler.postDelayed(this,5000);}}
+        public void run(){if(video!=null&&!demoMode){remember(false);handler.postDelayed(this,5000);}}
     };
-    private void remember(){
+    private void remember(){remember(true);}
+    private void remember(boolean flush){
         if(demoMode||video==null||!ready||!firstFrame||completed||playing==null||queue==null||index<0||index>=queue.size())return;
         try{
             int pos=video.getCurrentPosition(),duration=video.getDuration();
@@ -122,6 +181,7 @@ public final class MainActivity extends Activity {
                 lastPosition=pos;
                 if(!previewAtOpen&&!rules.preview){
                     history.save(playing,queue.get(index),pos,duration,false);
+                    family.watch.checkpoint(pos,duration,false,flush,SystemClock.elapsedRealtime());
                     if(pos>=1000&&(lastTrail<0||Math.abs(pos-lastTrail)>=180000)){
                         marks().save(false,queue.get(index),pos);lastTrail=pos;
                     }
@@ -169,11 +229,15 @@ public final class MainActivity extends Activity {
             out.println(prefix+"YY driveArt "+PanArt.status());
             out.println(prefix+"YY screen="+(video!=null?"player":openingStream?"loading":inLibrary()?"library":"panel")
                 +" options="+(options!=null)+" qrCapture="+grantScreen.canCapture(foreground)+" grantAway="+grantScreen.away()+" "+(library==null?"":library.focusState()));
+            if(rules!=null)out.println(prefix+"YY autoSkip="+rules.autoSkip+" preview="+rules.preview
+                    +" autoplay="+rules.autoplay+" jumped="+jumpedIntro+" action="+skipAction
+                    +(episodeSkip==null?"":" "+episodeSkip.status())+(options==null?"":" "+options.status()));
             if(video!=null){
                 out.println(prefix+"YY engine="+(video instanceof OriginalPlayerView?"exo":"system")
                     +" episodeIndex="+index+" quality="+rules.streamQuality()+" size="+videoWidth+"x"+videoHeight
                     +" ready="+ready+" frame="+firstFrame+" playing="+video.isPlaying()+" pos="+video.getCurrentPosition()
-                    +" duration="+video.getDuration()+" preview="+rules.preview);
+                    +" duration="+video.getDuration()+" preview="+rules.preview
+                    +" captionVisible="+(captions!=null&&captions.isShown()));
                 if(video instanceof OriginalPlayerView)out.println(prefix+"YY "+((OriginalPlayerView)video).counters());
             }
             return;
@@ -225,6 +289,7 @@ public final class MainActivity extends Activity {
         foreground=false;grantScreen.pause();updateCapturePolicy();
         TvTrace.publishFollows(null);remember();
         if(video!=null){
+            skipNotice(EpisodeSkip.NONE);
             askedToPause=true;video.pause();watchBuffer();
             info((touchScreen?"已暂停    ·    轻点画面显示控制":"已暂停    ·    按确定继续"));
         }
@@ -234,7 +299,7 @@ public final class MainActivity extends Activity {
         visibleShows=null;
         onlineCatalog=false;
         if(!rules.preview&&library!=null&&vault!=null&&vault.remembered&&library.lastPoster()!=null)
-            history.store.edit().putString("lastPoster",library.lastPoster()).apply();
+            history.store.edit().putString(history.progressKey("lastPoster"),library.lastPoster()).apply();
         timerHandler.removeCallbacksAndMessages(null);rules.timer(0,0);
         release();wipeInputs();library=null;playing=null;queue=null;retryAction=null;vault=null;configured=null;sample=null;notice=null;overlay=null;
         root.removeAllViews();
@@ -287,6 +352,7 @@ public final class MainActivity extends Activity {
     }
     private void release(){
         hideGrant();
+        skipNotice=null;episodeSkip=null;skipAction=0;jumpedIntro=false;
         if(playerTouch!=null){playerTouch.hideOnKey();playerTouch=null;}
         TvTrace.publishFollows(null);
         // Numeric fields retained by existing desktop receivers, no file names or links.
@@ -294,6 +360,8 @@ public final class MainActivity extends Activity {
             server==null?0:server.downloadedKiB(),server==null?0:server.reusedKiB(),
             server==null?0:server.firstBlockMs());
         remember();epoch++;
+        Thread oldMarkers=markerReader;markerReader=null;
+        if(oldMarkers!=null)oldMarkers.interrupt();
         if(options!=null){PlayOptions old=options;options=null;old.dismiss();}
         openingStream=false;buffering=false;
         handler.removeCallbacksAndMessages(null);
@@ -405,7 +473,7 @@ public final class MainActivity extends Activity {
             add(left,text("▶   莹莹卫视",24,WHITE,true),-1,-2,0);
             add(left,text(demoMode?"本地测试片":"私人影库",43,WHITE,true),-1,-2,31);
             add(left,text(demoMode?"6 秒    ·    离线试播":"我的收藏    /    继续观看",21,WHITE,false),-1,-2,11);
-            add(left,text("公开版      ·      莹莹卫视  1.0.24",16,SUB,false),-1,-2,20);
+        add(left,text("家庭版      ·      莹莹卫视  1.0.28",16,SUB,false),-1,-2,20);
             add(left,text(touchScreen?"轻点画面  播放控制\n拖动进度条  定位播放":"确定  播放或暂停\n左右  跳过 "+(demoMode?"2":"15")+" 秒      返回  退出播放",15,SUB,false),-1,-2,28);
         }
         sample=null;
@@ -434,6 +502,7 @@ public final class MainActivity extends Activity {
         add(b,button("确认清除本机授权",new Runnable(){public void run(){
             onlineCatalog=false;TvTrace.publishFollows(null);
             PanArt.clear(getApplicationContext());
+            family.watch.cancel();
             boolean ok=vault.clear();library=null;visibleShows=null;queue=null;playing=null;history.clear();clearFile();
             remoteHub.forget();
             DeskFallback.change(false);
@@ -445,8 +514,7 @@ public final class MainActivity extends Activity {
         add(b,button(configured==null?"清除本机授权和应用凭证":"清除本机登录记录",new Runnable(){public void run(){erasePrompt();}},false),-1,43,11);
     }
     private void mainAction(LinearLayout b,Button play){
-        play.setId(101);
-        if(sample!=null){sample.setId(102);play.setNextFocusLeftId(102);sample.setNextFocusRightId(101);}
+        play.setId(101);if(sample!=null){sample.setId(102);play.setNextFocusLeftId(102);sample.setNextFocusRightId(101);}
         add(b,play,-1,48,17);play.requestFocus();
     }
     private CheckBox rememberOption(LinearLayout box){
@@ -473,7 +541,7 @@ public final class MainActivity extends Activity {
         if(vault==null){restore();return;}
         if(invalidConfig){
             LinearLayout b=panel("无法读取内置配置");
-            add(b,text("请核对家庭版安装包的应用配置后重新打包。本机授权未变更。",16,SUB,false),-1,-2,12);
+            add(b,text("请核对家庭版安装包的应用配置后重新打包。本机授权未变更，仍可试播左侧样片。",16,SUB,false),-1,-2,12);
             mainAction(b,button("重新读取",new Runnable(){public void run(){restore();}},true));
             return;
         }
@@ -522,7 +590,7 @@ public final class MainActivity extends Activity {
             clearButton(b);return;
         }
         LinearLayout box=panel("连接个人应用");
-        add(box,text("请填写你在百度网盘开放平台创建的应用凭据。请勿输入网盘密码。",15,SUB,false),-1,-2,10);
+        add(box,text("在百度网盘开放平台打开「莹莹卫视」编辑页，用可信键盘输入两个字段。请勿输入网盘密码。",15,SUB,false),-1,-2,10);
         id=entry("AppKey",false);secret=entry("SecretKey",true);
         add(box,id,-1,48,15);add(box,secret,-1,48,10);
         final CheckBox remember=rememberOption(box);
@@ -594,15 +662,29 @@ public final class MainActivity extends Activity {
     void familyRefresh(){if(familyReady())connect(vault.session,vault.remembered,false);}
     org.json.JSONObject familyReport(){return TvTrace.snapshot(root.getWidth(),root.getHeight());}
     void returnLibrary(){rules.interaction();attachLibrary(true);}
+    void refreshWatch(boolean switched){
+        if(!inLibrary())return;
+        if(switched)library.update();
+        if(temporary())return;
+        final int here=epoch;
+        final FamilyWatch.Read read=family.watch.read();
+        if(read!=null)family.watch.after(()->runOnUiThread(()->{
+            if(here!=epoch||isFinishing()||!inLibrary()||temporary())return;
+            if(family.watch.select()||read.merge(visibleShows))library.progressChanged();
+        }));
+    }
     private void attachLibrary(boolean redraw){
         if(phoneMode&&landscapePlayer)displayMode(false);
         release();home=false;demoMode=false;
         if(library==null||vault==null||vault.session==null||!vault.session.signedIn()){setup(null);return;}
         root.removeAllViews();root.setBackgroundColor(BLACK);
         root.addView(library,new FrameLayout.LayoutParams(-1,-1));
-        if(redraw)library.update();
+        family.watch.end();
+        boolean switched=family.watch.select();
+        if(redraw||switched)library.update();
         library.requestFocus();publishFollows();
         family.libraryReady();
+        if(redraw||switched)refreshWatch(false);
     }
     List<Library.Show> visibleShows;
     private boolean onlineCatalog;
@@ -655,12 +737,13 @@ public final class MainActivity extends Activity {
         library=phoneMode?new PhoneLibraryView(this,shows,history,callbacks):new LibraryView(this,shows,history,callbacks);
         library.touchMode(touchScreen);
         if(previous!=null)library.restoreSelection(previous);
-        else if(vault!=null&&vault.remembered)library.restorePoster(history.store.getString("lastPoster",null));
+        else if(vault!=null&&vault.remembered)library.restorePoster(history.store.getString(history.progressKey("lastPoster"),null));
         visibleShows=shows;onlineCatalog=!local;returnLibrary();if(!local)remoteHub.catalogChanged();requestArt();
         if(local)Toast.makeText(this,"在线目录暂不可用，显示已收录的片名。选集时将读取网盘。",Toast.LENGTH_LONG).show();
     }
     void startEpisode(Library.Show show,List<Library.Episode> eps,int n,boolean fromStart){
         if(eps==null||n<0||n>=eps.size()||vault==null)return;
+        keepCreditsFor=null;
         rules.newEpisode();
         fetch(vault.session,vault.remembered,false,show,eps,n,fromStart);
     }
@@ -671,8 +754,27 @@ public final class MainActivity extends Activity {
         List<Library.Show> shows;
         List<Library.Episode> episodes;
         PlaybackSource stream;
+        volatile EpisodeMarkers markers;
         int rendition;
         boolean local;
+    }
+    // Metadata is optional. No byte of this side request is on the startup
+    // critical path. A late result cannot attach to the next play request.
+    private void readMarkers(final Response r,final int generation,final String access,final String path){
+        if(epoch!=generation||!rules.autoSkip)return;
+        final Thread worker=new Thread("episode-markers"){
+            public void run(){
+                if(epoch!=generation||isInterrupted())return;
+                try{r.markers=MarkerSource.read(access,path);}catch(Exception ignored){return;}
+                if(r.markers==null||epoch!=generation||isInterrupted())return;
+                handler.post(()->{
+                    if(generation==epoch&&r.stream!=null&&server==r.stream&&episodeSkip!=null)
+                        episodeSkip.detected(r.markers);
+                });
+            }
+        };
+        markerReader=worker;
+        worker.start();
     }
     private Runnable retryAction;
     private void fetch(final AuthSession initial,final boolean persist,final boolean rescan,
@@ -685,6 +787,8 @@ public final class MainActivity extends Activity {
         if(show==null||rescan)onlineCatalog=false;
         release();home=false;demoMode=false;
         openingStream=episodes!=null;
+        if(seekOverride<0)family.watch.select();
+        final FamilyWatch.Read watchRead=show!=null&&!rules.preview&&seekOverride<0?family.watch.read():null;
         if(episodes!=null&&!rules.preview)history.attempt(show,episodes.get(which));
         final int quality=rules.streamQuality();
         final long requestStart=System.nanoTime();
@@ -799,6 +903,8 @@ public final class MainActivity extends Activity {
                             if(r.episodes==null||r.episodes.isEmpty())throw new Problem("暂未找到视频，请检查该文件夹或稍后刷新。");
                         }else{
                             Library.Episode ep=episodes.get(which);
+                            captionPreference.episode(ep.path);
+                            if(show!=null&&!show.movie)readMarkers(r,generation,session.access,ep.path);
                             int requested=quality;
                             if(quality==PlayRules.ORIGINAL){
                                 ui.progress(ep.title+"   ·   正在读取网盘原文件…");
@@ -830,9 +936,16 @@ public final class MainActivity extends Activity {
                 try{
                     final Response r;
                     synchronized(AUTH_GATE){r=runOnce();}
+                    if(watchRead!=null)watchRead.await();
                     runOnUiThread(new Runnable(){public void run(){
                         if(epoch!=generation||isFinishing()){if(r.stream!=null)r.stream.close();return;}
                         loading=null;
+                        if(watchRead!=null&&!rules.preview){
+                            boolean switched=family.watch.select();
+                            if(!switched)watchRead.merge(java.util.Collections.singletonList(show));
+                            history.resolve(show,episodes==null?r.episodes:episodes);
+                            if(episodes!=null)history.attempt(show,episodes.get(which));
+                        }
                         if(show==null){retryAction=null;browse(r.shows,r.local);}
                         else if(episodes==null){
                             retryAction=null;history.indexed(show,r.episodes);attachLibrary(false);
@@ -847,9 +960,18 @@ public final class MainActivity extends Activity {
                             }
                             if(r.rendition==720&&rules.try720()&&quality!=PlayRules.ORIGINAL)toast("本集临时使用 720P，默认画质不变");
                             Library.Episode ep=episodes.get(which);
+                            if(!rules.preview)family.watch.begin(show,ep,seekOverride>=0,SystemClock.elapsedRealtime());
+                            else family.watch.end();
                             nowPlaying=Art.get(MainActivity.this,show).title+"    /    "+ep.title;
                             if(selectedSubtitle!=null&&!ep.hasPath(selectedSubtitle))clearFile();
-                            seekStart=rules.initial(show.path,history.resume(ep),seekOverride,fromStart);
+                            int resume=rules.preview?0:history.resume(ep);
+                            // Let both players validate the actual length before jumping.
+                            seekStart=rules.initial(resume,seekOverride,fromStart);
+                            episodeSkip=new EpisodeSkip(playbackSettings(show,ep),!fromStart&&seekOverride<0);
+                            if(r.markers!=null)episodeSkip.detected(r.markers);
+                            if(ep.hasPath(keepCreditsFor))episodeSkip.preserveTail();
+                            if(seekOverride>=0)episodeSkip.manual(seekStart,0);
+                            else if(!fromStart&&resume>0)episodeSkip.resumed(resume);
                             lastTrail=-1;
                             lastPosition=seekStart;askedToPause=keepPaused||!foreground;
                             retryAction=new Runnable(){public void run(){startEpisode(show,episodes,which,false);}};
@@ -937,6 +1059,7 @@ public final class MainActivity extends Activity {
         if(!foreground||!ready||video==null||options!=null)return;
         rules.interaction();lastKeyAt=SystemClock.elapsedRealtime();
         pendingSeek=PlayerTouch.clamp(target,video.getDuration());seekGuard=0;
+        manualSeek(pendingSeek);
         video.seekTo(pendingSeek);
     }
     void touchOptions(int page){
@@ -952,9 +1075,11 @@ public final class MainActivity extends Activity {
         final boolean paused=askedToPause;
         final Library.Episode ep=current==null?null:queue.get(index);
         final Library.Show show=current==null?library.selection():playing;
-        final PlayRules.Settings pending=new PlayRules.Settings(rules,show==null?null:show.path);
+        final PlayRules.Settings pending=playbackSettings(show,ep);
+        if(episodeSkip!=null)pending.detected=episodeSkip.detected();
         pending.delay=delayMs;
         if(current!=null){
+            skipNotice(EpisodeSkip.NONE);
             remember();askedToPause=true;current.pause();
             handler.removeCallbacks(bufferTimeout);
         }
@@ -969,6 +1094,7 @@ public final class MainActivity extends Activity {
                 reload=s.quality!=rules.quality||s.preview!=rules.preview;
                 if(s.preview&&server!=null)server.backup(null);
                 rules.apply(s);publishFollows();setTimer(s.timer);
+                if(episodeSkip!=null)episodeSkip.configure(s);
                 root.invalidate();
                 if(library!=null)library.invalidate();
             }
@@ -997,11 +1123,16 @@ public final class MainActivity extends Activity {
                     else{destination=dest;position=s.jump.pos;}
                 }
                 if(reload||replace||destination!=index){
+                    if(current instanceof OriginalPlayerView&&!replace&&destination==index&&
+                            (s.subtitle>=0||s.subtitle==PlayTracks.OFF)){
+                        try{((OriginalPlayerView)current).choose(PlayTracks.DEFAULT,s.subtitle);}
+                        catch(RuntimeException stale){toast("字幕轨已变化，请重新选择。");}
+                    }
                     rules.newEpisode();
                     fetch(vault.session,vault.remembered,false,playing,list,destination,false,position,paused);
                     return;
                 }
-                if(s.jump!=null){seekGuard=0;current.seekTo(position);}
+                if(s.jump!=null){seekGuard=0;manualSeek(position);current.seekTo(position);}
                 try{
                     if(s.audio!=PlayTracks.DEFAULT||s.subtitle!=PlayTracks.DEFAULT){
                         if(current instanceof OriginalPlayerView)((OriginalPlayerView)current).choose(s.audio,s.subtitle);
@@ -1149,7 +1280,10 @@ public final class MainActivity extends Activity {
     private void finishEpisode(int pos,int duration){
         if(completed||demoMode||playing==null||queue==null)return;
         completed=true;
-        if(!previewAtOpen&&!rules.preview)history.save(playing,queue.get(index),Math.max(0,pos),duration,true);
+        if(!previewAtOpen&&!rules.preview){
+            history.save(playing,queue.get(index),Math.max(0,pos),duration,true);
+            if(firstFrame)family.watch.checkpoint(pos,duration,true,true,SystemClock.elapsedRealtime());
+        }
         int next=History.next(queue,index);
         if(!rules.advance(SystemClock.elapsedRealtime())||next<0){
             returnLibrary();toast(next>=0?"本集已播完":"已播完");return;
@@ -1173,7 +1307,7 @@ public final class MainActivity extends Activity {
         previewAtOpen=rules.preview;
         askedToPause=askedToPause||!foreground;
         openingStream=false;server=source;root.removeAllViews();root.setBackgroundColor(Color.BLACK);
-        final OriginalPlayerView original=exo?new OriginalPlayerView(this):null;
+        final OriginalPlayerView original=exo?new OriginalPlayerView(this,captionPreference):null;
         final VideoView view=exo?original:new VideoView(this);video=view;
         root.addView(view,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));publishFollows();
         if(!demoMode){
@@ -1193,6 +1327,16 @@ public final class MainActivity extends Activity {
         p.leftMargin=px(35);p.rightMargin=px(35);p.bottomMargin=px(27);p.gravity=Gravity.TOP|Gravity.LEFT;p.topMargin=px(27);root.addView(overlay,p);
         playerTouch=new PlayerTouch(this,view,overlay);
         root.addView(playerTouch,new FrameLayout.LayoutParams(-1,-1));
+        if(!demoMode){
+            skipNotice=text("",16,WHITE,true);
+            skipNotice.setGravity(Gravity.CENTER);skipNotice.setSingleLine(true);
+            skipNotice.setMinHeight(px(48));skipNotice.setPadding(px(18),0,px(18),0);
+            GradientDrawable pill=bg(0xeb19191b,24);pill.setStroke(Math.max(1,px(1)),0x66ffffff);
+            skipNotice.setBackground(pill);skipNotice.setVisibility(View.GONE);
+            skipNotice.setOnClickListener(v->keepScene());skipNotice.setFocusable(false);
+            FrameLayout.LayoutParams badge=new FrameLayout.LayoutParams(-2,-2,Gravity.RIGHT|Gravity.TOP);
+            badge.rightMargin=px(26);badge.topMargin=px(94);root.addView(skipNotice,badge);
+        }
         info(demoMode?"正在准备样片…":source.original()?"正在读取网盘原文件…":"正在读取视频分片   ·   "+rules.streamQuality()+"P");
         view.setOnPreparedListener(new MediaPlayer.OnPreparedListener(){public void onPrepared(MediaPlayer mp){
             if(view!=video)return;
@@ -1211,10 +1355,14 @@ public final class MainActivity extends Activity {
             if(!demoMode&&seekStart>0){
                 int duration=view.getDuration();
                 if(duration>0&&seekStart>=duration-1000){seekStart=0;if(exo)view.seekTo(0);}
-                if(seekStart>0){if(!exo)view.seekTo(seekStart);seekGuard=SystemClock.elapsedRealtime()+10000;}
-            }
+                if(seekStart>0){
+                    manualSeek(seekStart);
+                    if(!exo)view.seekTo(seekStart);
+                    seekGuard=SystemClock.elapsedRealtime()+10000;
+                }
+            }else if(!demoMode)tryIntro(view,view.getCurrentPosition(),view.getDuration());
             if(!demoMode){handler.postDelayed(checkpoint,5000);handler.postDelayed(tick,250);}
-            info(askedToPause?(touchScreen?"已暂停    ·    轻点画面显示控制":"已暂停    ·    按确定继续"):!demoMode&&seekStart>0?"从 "+time(seekStart)+" 继续播放":"正在加载画面…");
+            info(askedToPause?(touchScreen?"已暂停    ·    轻点画面显示控制":"已暂停    ·    按确定继续"):jumpedIntro?"正在跳过片头…":!demoMode&&seekStart>0?"从 "+time(seekStart)+" 继续播放":"正在加载画面…");
             if(!askedToPause)resumePlayback(view);
         }});
         view.setOnInfoListener(new MediaPlayer.OnInfoListener(){public boolean onInfo(MediaPlayer mp,int what,int extra){
@@ -1225,7 +1373,16 @@ public final class MainActivity extends Activity {
                 if(!exo&&!demoMode&&!rules.preview&&remoteHub!=null)handler.post(()->{
                     if(view==video&&mp==media&&firstFrame)remoteHub.inspect(mp);
                 });
-                info(touchScreen?(askedToPause?"已暂停    ·    轻点画面显示控制":"轻点画面查看播放控制"):demoMode?"确定暂停    ·    左右跳转 2 秒":askedToPause?(touchScreen?"已暂停    ·    轻点画面显示控制":"已暂停    ·    按确定继续"):(seekStart>0?"续播 "+time(seekStart)+"    ·    ":"")+"左右 15 秒    ·    上下换集    ·    菜单设置");
+                info(touchScreen?(askedToPause?"已暂停    ·    轻点画面显示控制":"轻点画面查看播放控制"):demoMode?"确定暂停    ·    左右跳转 2 秒":askedToPause?(touchScreen?"已暂停    ·    轻点画面显示控制":"已暂停    ·    按确定继续"):(seekStart>0&&!jumpedIntro?"续播 "+time(seekStart)+"    ·    ":"")+"左右 15 秒    ·    上下换集    ·    菜单设置");
+            }else if(what==MediaPlayer.MEDIA_INFO_AUDIO_NOT_PLAYING&&!demoMode&&!exo){
+                // A video-only frame is not success if the system rejected its audio decoder.
+                handler.post(()->{
+                    if(video!=view||server!=source)return;
+                    TvTrace.note("PLAYER_ERROR",what,extra,TvTrace.elapsed(videoStart),source.downloadedKiB());
+                    if(source.original()&&rules.streamQuality()==PlayRules.ORIGINAL)
+                        recover("设备无法解码原画音轨。");
+                    else toast("当前音轨无法播放，请切换音轨或画质。");
+                });
             }else if(what==MediaPlayer.MEDIA_INFO_BUFFERING_START){buffering=true;watchBuffer();info("正在缓冲…");}
             else if(what==MediaPlayer.MEDIA_INFO_BUFFERING_END){buffering=false;watchBuffer();if(firstFrame)info(askedToPause?"已暂停":"继续播放");}
             return true;
@@ -1293,6 +1450,10 @@ public final class MainActivity extends Activity {
         int k=e.getKeyCode();
         if(e.getAction()==KeyEvent.ACTION_DOWN)rules.interaction();
         if(video==null)return super.dispatchKeyEvent(e);
+        if(skipAction!=EpisodeSkip.NONE&&(k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER)){
+            if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)keepScene();
+            return true;
+        }
         if(!demoMode&&(k==KeyEvent.KEYCODE_MENU||k==KeyEvent.KEYCODE_SETTINGS)){
             if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)showOptions();
             return true;
@@ -1324,6 +1485,7 @@ public final class MainActivity extends Activity {
             int duration=video.getDuration();
             if(duration>0)target=Math.min(target,duration-1000);
             lastKeyAt=now;pendingSeek=Math.max(0,target);seekGuard=0;
+            manualSeek(pendingSeek);
             if(scrub!=null)scrub.show(pendingSeek,duration);
             video.seekTo(pendingSeek);info((left?"后退 ":"前进 ")+seconds+" 秒    ·    "+time(pendingSeek));
         }else if(e.getRepeatCount()==0){

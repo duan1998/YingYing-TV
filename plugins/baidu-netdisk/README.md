@@ -23,3 +23,7 @@ node --test test.cjs
 - `inspect_share` 读取指定分享的清单。转存前先核实来源、权限及目标目录。只处理选定文件时，向 `transfer_share` 显式提供所需的 `fs_ids`，并核对重复文件策略。
 - `upload_file` 仅接受任务目录内的相对路径，单个文件上限为 16 MiB。上传、移动、重命名或删除前分别确认范围，操作后重新列出目标目录。
 - `create_yytv_share` 和 `cancel_yytv_share` 默认仅预演。前者只接受作品名，校验目录内容后返回清单指纹，可用 `expected_stamp` 检查是否发生变化。后者还要求精确匹配指定链接与目录。只有明确获准执行时才设 `dry_run=false`。分享整个文件夹会让持有链接和提取码的人看到其中内容。勿公开分享结果，状态不明时先核查，避免重试产生新分享。
+
+## 本地视频取样
+
+字幕和首尾检测需要 Windows、系统中文 OCR 语言支持及本地 FFmpeg。将自行核验的 `ffmpeg.exe` 放入用户目录的 `AppData/Local/YingYingTV/SubtitleKit/`。解码器须与 `src/node/subtitle-ocr.cjs` 中的 SHA-256 匹配。使用其他构建时，先从可信来源独立核验，再更新本地副本中的摘要并重建插件。校验失败或缺少依赖时保留待核验状态。参见[分集取样流程](../README.md#字幕和分集跳点)。

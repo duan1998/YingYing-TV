@@ -1,7 +1,7 @@
 {
   "name": "Baidu Netdisk",
   "description": "Inspect shares, save and organize files, upload local files to Baidu Netdisk, and check account storage.",
-  "whenToUse": "Inspect or save Baidu Netdisk shares, create a private share for one 莹莹卫视 title, upload files from the current workspace such as posters and backdrops, manage cloud files, or check sign-in and quota.",
+  "whenToUse": "Inspect or save Baidu Netdisk shares, create a private share for one 莹莹卫视 title, upload files from the current workspace such as posters and backdrops, manage cloud files, or check sign-in and quota. Includes local subtitle checks for 莹莹卫视. Includes episode intro and credit timecodes.",
   "tools": {
     "cancel_yytv_share": {
       "description": "Preview cancellation of exactly one existing 莹莹卫视 folder share. Pass dry_run=false only for an authorized cancellation. Checks the signed-in owner's sharing records before and after cancellation. Never returns titles, links, passwords, account data or file IDs. Does not alter original files.",
@@ -25,7 +25,7 @@
       "parameters": {
         "/properties/title": {
           "title": "Title folder",
-          "description": "Exact folder name including the year when present, e.g. 示例作品 (2000). No paths, links, IDs or categories."
+          "description": "Exact folder name including the year when present, e.g. 示例剧 (2025). No paths, links, IDs or categories."
         },
         "/properties/period": {
           "title": "Validity in days",
@@ -49,7 +49,7 @@
       "parameters": {
         "/properties/url": {
           "title": "Share URL",
-          "description": "Baidu Netdisk share URL with optional extraction code."
+          "description": "Baidu Netdisk share URL (e.g. https://pan.baidu.com/s/1... or pan.baidu.com/share/init?surl=...). Can also include ?pwd=…."
         },
         "/properties/pwd": {
           "title": "Extraction code",
@@ -66,7 +66,7 @@
       }
     },
     "transfer_share": {
-      "description": "Save selected files or folders from a Baidu Netdisk share link into the user's Baidu Netdisk. Uses the default folder configured in plugin settings (e.g. /莹莹卫视) unless target_dir is provided, and can automatically create a named subfolder (such as the movie or series title). Only call this when the user explicitly asks to transfer or save files into their Baidu Netdisk.",
+      "description": "Save selected files or folders from a Baidu Netdisk share link into the user's Baidu Netdisk. Uses the default folder configured in plugin settings (e.g. /莹莹卫视) unless target_dir is provided, and can automatically create a named subfolder (such as the movie or series title). Only call this when the user explicitly asks to transfer or save files into their Baidu Netdisk. Newly saved individual videos under /莹莹卫视/ are checked for visible Chinese subtitles locally. See subtitle_check and follow up pending items with probe_subtitles. New episodes also receive verified intro and credit markers. See skip_check.",
       "parameters": {
         "/properties/url": {
           "title": "Share URL",
@@ -99,6 +99,10 @@
         "/properties/ondup": {
           "title": "Duplicate handling",
           "description": "How to handle duplicate filenames: newcopy (default), skip, or overwrite."
+        },
+        "/properties/defer_segments": {
+          "title": "Batch by season",
+          "description": "Verify subtitles now and return pending IDs for a three-episode comparison by the current task."
         }
       }
     },
@@ -158,7 +162,7 @@
         },
         "/properties/dest": {
           "title": "Destination folder",
-          "description": "Target directory path (e.g. /Archive)."
+          "description": "Target directory path (e.g. /_待清理)."
         },
         "/properties/ondup": {
           "title": "Duplicate handling",
@@ -175,7 +179,7 @@
         },
         "/properties/target_dir": {
           "title": "Netdisk folder",
-          "description": "Existing absolute folder, e.g. /莹莹卫视/示例作品 (2000)."
+          "description": "Existing absolute folder, e.g. /莹莹卫视/示例剧 (2025)."
         },
         "/properties/filename": {
           "title": "Save as",
@@ -184,6 +188,89 @@
         "/properties/expected_uk": {
           "title": "Expected account ID",
           "description": "Optional account ID from check_status as a decimal string. Abort on mismatch."
+        }
+      }
+    },
+    "preview_subtitles": {
+      "description": "Run local Chinese OCR on a frame sample from an authorized video preview in the current task. Read-only, no transfer, no account access. Bind to the exact original filename and file ID. Returns only counts and timestamps, never frames or dialogue.",
+      "parameters": {
+        "/properties/local_path": {
+          "title": "Preview packet",
+          "description": "Relative JSON path containing fs_id, name and frames [{at,jpeg}] of cropped bands."
+        },
+        "/properties/name": {
+          "title": "Original filename",
+          "description": "Original video name including extension."
+        },
+        "/properties/fs_id": {
+          "title": "File ID",
+          "description": "Exact original share file ID as a string."
+        }
+      }
+    },
+    "probe_subtitles": {
+      "description": "Recheck only the named video IDs inside one /莹莹卫视/ title directory in your Baidu Netdisk. Read limited preview segments, perform local Chinese subtitle OCR and return counts. Never writes, deletes or shares. Retry only the returned pending IDs.",
+      "parameters": {
+        "/properties/dir": {
+          "title": "Title directory",
+          "description": "Absolute path to a title under /莹莹卫视/."
+        },
+        "/properties/fs_ids": {
+          "title": "Video IDs",
+          "description": "1–12 IDs from list_files in this directory, not share IDs."
+        }
+      }
+    },
+    "probe_segments": {
+      "description": "Compare short head and tail previews of episodes in a single title folder by sound and image. Read-only by default. With approval publish only validated timecodes in YYTV-首尾, without renaming or replacing any file. Never returns media.",
+      "parameters": {
+        "/properties/dir": {
+          "title": "Title directory",
+          "description": "One exact title directory in /莹莹卫视/."
+        },
+        "/properties/fs_ids": {
+          "title": "Video IDs",
+          "description": "One to eight verified destination file IDs."
+        },
+        "/properties/neighbors": {
+          "title": "Reference episodes",
+          "description": "Include up to two matching season neighbors if necessary."
+        },
+        "/properties/preload_fs_ids": {
+          "title": "Read ahead",
+          "description": "Read-only lookahead during publication. One to three other IDs of this season, at most eight total. No neighbor expansion."
+        },
+        "/properties/season_from": {
+          "title": "Three verified reference IDs",
+          "description": "Optional. Use only three reference IDs from a direct same-season call that returned season_pattern. Only stable ends may be inferred. Do not use across cuts or with conflicting evidence."
+        },
+        "/properties/season_mask": {
+          "title": "Stable sides",
+          "description": "Only restrict an existing season pattern. 1 intro, 2 credits, 3 both."
+        },
+        "/properties/season_only": {
+          "title": "Pattern only",
+          "description": "Apply only confirmed patterns from full VOD durations. Otherwise compare unmatched sides directly."
+        },
+        "/properties/focus": {
+          "title": "Recheck one side",
+          "description": "Optional. Directly compare only the named side for the listed videos. No inferred results or automatic neighbors."
+        },
+        "/properties/readback": {
+          "title": "Verify existing timecodes",
+          "description": "Only read the matching timecode documents, never the video. Requires expected_uk. Use without publishing, neighbors, read-ahead, focus or patterns."
+        },
+        "/properties/expect_preview": {
+          "title": "Match verified preview",
+          "description": "Optional for writes. Pass the exact preview_id for the same batch. Changes halt publication before any upload."
+        },
+        "/properties/publish": {
+          "title": "Add timecodes",
+          "description": "Default false. True adds only verified timing metadata with user consent."
+        },
+        "/properties/expected_uk": {
+          "title": "Expected account",
+          "description": "For writes and readback, the string value of check_status.uk."
         }
       }
     }

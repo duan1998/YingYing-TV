@@ -25,3 +25,8 @@ description: 查找用户有权使用的影视资源，按年份和片名核对�
 - `stage` 和 `verify` 均需提供同一作品的完整 `list_files` 结果，仅保留清单中必要的文件字段，不传凭据。仅支持 `/莹莹卫视/` 下已存在正片的作品目录，单批目录条目须少于 200 条。补图时勿传 `delivery=links`。
 - 在线准备时，先在当前任务下创建 `yy-art` 子目录，用 `ghost_call` 顶层的 `save_dir` 传该目录的绝对路径。若仅使用本次已核实的本地资料，指定 `local_art=true` 和准确的 `tmdb` 值。资料文件放在 `yy-art` 内，以将编号中的斜杠换成短横线后的值作为文件名主体，扩展名为 `.json`。内容为 `id`、`details` 和可选的 `logos` 字段，后两项为公开页面的原始文本。图片文件使用已核对的来源文件名。没有可靠资料时保留缺项。
 - 准备结果只表示本地文件可用。逐项确认 `uploads` 中的目标路径及文件名，按授权使用百度网盘插件的 `upload_file`。回读目录后，将 `expected` 与新清单交给 `verify` 核对文件名和大小。图片状态与正片状态分开报告。不要将本地暂存目录、链接或网盘清单纳入代码库。
+
+## 字幕复验与首尾识别
+
+- 保存后检查 `subtitle_check`，必要时用 `probe_subtitles` 抽样复验。中文 OCR 阴性不能证明没有字幕。
+- 用 `plan_segments` 分季规划，再按 `samples` 只读执行 `probe_segments`。有一致的 `season_pattern` 且无反例时才使用 `pending`，其余按 `sections` 或 `batches` 比对。分开报告实测、推算和未确认的部分。只有获准写入时间点时才核对当前账号并传入 `expected_uk` 与 `publish=true`。

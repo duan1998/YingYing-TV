@@ -1,6 +1,6 @@
 # Windows 单文件试播和局域网协助
 
-这里有一个 WPF 试播窗口，适合验证百度授权、播放列表和 WebView2 解码。完整的片库、遥控器导航和选集界面在 Android 客户端。管理家庭设备使用 [另一套桌面工具](../family-cloud/README.md)。
+这里有一个 WPF 试播窗口，适合验证百度授权、播放列表和 WebView2 解码。电脑日常看片和选集请使用 [Windows 完整播放器](../windows-family/README.md)。管理家庭设备使用 [另一套桌面工具](../family-cloud/README.md)。
 
 ## 准备依赖
 

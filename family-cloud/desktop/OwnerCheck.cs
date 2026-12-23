@@ -22,14 +22,12 @@ namespace YYTV.FamilyOwner
             int phase = 10;
             try
             {
-                string host = IPAddress.Loopback.ToString();
-                string fixture = "https://" + host + ":9443";
-                Uri origin = OwnerApi.ParseOrigin(fixture + "/example");
+                Uri origin = OwnerApi.ParseOrigin("https://127.0.0.1:443/example");
                 Uri target = new Uri(origin, "admin/state");
-                if (target.AbsolutePath != "/example/admin/state" || target.Host != host ||
-                    new Uri(OwnerApi.ParseOrigin(fixture), "admin/state").AbsolutePath != "/admin/state") return 10;
-                foreach (var url in new [] { "http://" + host + ":9443", "https://example.invalid", "https://abc@" + host + ":9443",
-                                             fixture + "/?x", fixture + "/#test", fixture + "/path/../", "https://" + host })
+                if (target.AbsolutePath != "/example/admin/state" || target.Host != "127.0.0.1" ||
+                    new Uri(OwnerApi.ParseOrigin("https://127.0.0.1:8080"), "admin/state").AbsolutePath != "/admin/state") return 10;
+                foreach (var url in new [] { "https://127.0.0.1:8080/", "https://127.0.0.1", "http://127.0.0.1", "https://example.org", "https://abc@127.0.0.1",
+                                             "https://127.0.0.1/?x", "https://127.0.0.1/#test", "https://127.0.0.1/path/../" })
                 {
                     try { OwnerApi.ParseOrigin(url); return 11; }
                     catch (InvalidDataException) { }
@@ -44,7 +42,7 @@ namespace YYTV.FamilyOwner
                         string dummy = Guid.NewGuid().ToString("N");
                         byte[] encrypted = ProtectedData.Protect(Encoding.UTF8.GetBytes(dummy), null, DataProtectionScope.CurrentUser);
                         string config = new JavaScriptSerializer().Serialize(new {
-                            @base = fixture + "/example", certificate = Convert.ToBase64String(pin),
+                            @base = "https://127.0.0.1:443/example", certificate = Convert.ToBase64String(pin),
                             protectedToken = Convert.ToBase64String(encrypted)
                         });
                         var api = new OwnerApi(config);
@@ -87,7 +85,8 @@ namespace YYTV.FamilyOwner
                 if (Selected.id != 1 || !Button("Diagnose").IsEnabled || !Button("Withdraw").IsEnabled ||
                     !Text("EventText").Text.Contains("FRAME") || Text("EventText").Text.Contains("private")) return 30;
                 Button("FirstPreset").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-                if (member.Text != "成员甲" || !Button("Invite").IsEnabled) return 31;
+                if (member.Text != "成员甲" || !Button("Invite").IsEnabled || Button("Kin").IsEnabled ||
+                    Button("ReuseKin").IsEnabled || !Text("KinHint").Text.Contains("升级服务")) return 31;
                 Layout(984, 698, preview ? "devices" : null);
 
                 phase = 32;
@@ -131,11 +130,11 @@ namespace YYTV.FamilyOwner
                     ""release"":{""code"":34,""name"":""1.0.24""},
                     ""notice"":{""id"":10,""text"":""今晚有新剧集，记得来看！""},
                     ""devices"":[
-                        {""id"":1,""member"":""演示设备 A"",""version"":34,""auto"":true,
+                        {""id"":1,""member"":""客厅投影"",""version"":34,""auto"":true,
                           ""faults"":[{""id"":101,""at"":11,""sdk"":28,""version"":34,""counts"":{""ART_ERROR"":1}}]},
-                        {""id"":4,""member"":""演示设备 B"",""version"":26},
-                        {""id"":5,""member"":""演示设备 C"",""version"":31,""faults"":[]},
-                        {""id"":6,""member"":""演示设备 D"",""version"":34,""auto"":false,""faults"":[]}
+                        {""id"":4,""member"":""成员甲的电视"",""version"":26},
+                        {""id"":5,""member"":""成员乙的平板"",""version"":31,""faults"":[]},
+                        {""id"":6,""member"":""我的手机"",""version"":34,""auto"":false,""faults"":[]}
                     ]}";
                 var initial = OwnerApi.Validate(OwnerApi.Decode<OwnerState>(demo));
                 initial.devices[0].faults[0].at = now - 3600;
@@ -210,8 +209,72 @@ namespace YYTV.FamilyOwner
                 full.devices = full.devices.Concat(new [] { new Device { id = 25, member = "多余设备" } }).ToArray();
                 try { OwnerApi.Validate(full); return 75; } catch (InvalidDataException) { }
                 phase = 80;
-                if (ValidText("地址 " + fixture) || ValidText("提取码: Ab12")) return 80;
+                if (ValidText("地址 pan.baidu.com") || ValidText("提取码: Ab12")) return 80;
                 if (Release.Label(34) != "1.0.24" || Release.Label(33) != "1.0.23") return 81;
+                phase = 82;
+                if (Release.Label(38) != "1.0.28" || Release.Label(36) != "1.0.26" || Release.Label(35) != "1.0.25" ||
+                    Release.Label(100001) != "Windows 1.0.0") return 82;
+                if (codec.Serialize(OwnerApi.InviteBody("成员丙", false, 0)) != @"{""member"":""成员丙""}" ||
+                    codec.Serialize(OwnerApi.InviteBody("成员丙", true, 0)) != @"{""member"":""成员丙"",""kin"":true}" ||
+                    codec.Serialize(OwnerApi.InviteBody("成员丙", true, 42)) != @"{""member"":""成员丙"",""kin"":true,""reuse"":42}") return 83;
+                try { OwnerApi.InviteBody("成员丙", false, 1); return 84; } catch (InvalidDataException) { }
+                try { OwnerApi.InviteBody("成员丙", true, -1); return 85; } catch (InvalidDataException) { }
+                phase = 86;
+                var watch = OwnerApi.Validate(OwnerApi.Decode<OwnerState>(@"{
+                    ""supportsWatch"":true, ""supportsFaults"":true, ""devices"":[],
+                    ""release"":{""code"":36,""name"":""1.0.26""}}"));
+                Render(watch);
+                member.Text = "成员丙";
+                if (!Button("Kin").IsEnabled || !Button("Invite").IsEnabled || Button("ReuseKin").IsEnabled) return 86;
+                Layout(819, 698, preview ? "watch-empty" : null);
+                DisplayCode(invitation, "成员丙", true);
+                var family = Enumerable.Range(42, 6).Select(i => new Device {
+                    id = i, profile = 9, member = "成员丙", version = i == 43 ? 100001 : 36, seen = now - 45
+                }).ToArray();
+                Device other = new Device { id = 10, profile = 15, member = "成员丙", version = 36, seen = now - 5400 };
+                Device ordinary = new Device { id = 11, member = "成员丙", version = 35, seen = now - 3600 };
+                var mixed = new OwnerState {
+                    supportsWatch = true, supportsFaults = true, release = watch.release,
+                    devices = new [] { other, ordinary, family[0], family[1] }
+                };
+                Render(OwnerApi.Validate(mixed));
+                if (activeCode == null || !kinCode || !Text("CodeHint").Text.Contains("独立") ||
+                    Button("ReuseKin").IsEnabled || family[0].Label == family[1].Label) return 87;
+                UpdateCountdown(now + 600);
+                if (activeCode != null || !Text("Feedback").Text.Contains("续播")) return 88;
+                devices.SelectedItem = ordinary;
+                if (Button("ReuseKin").IsEnabled || !Text("ProfileText").Text.Contains("普通")) return 89;
+                phase = 90;
+                Feedback(SyncHint);
+                devices.SelectedItem = family[0];
+                if (!Button("ReuseKin").IsEnabled || !Text("ProfileText").Text.Contains("2 / 6") ||
+                    Find<StackPanel>("AndroidPanel").Visibility != Visibility.Visible || !Button("Diagnose").IsEnabled) return 90;
+                Layout(984, 822, preview ? "watch" : null);
+                devices.SelectedItem = family[1];
+                if (!Button("ReuseKin").IsEnabled || Button("Diagnose").IsEnabled || Button("Refresh").IsEnabled ||
+                    !Button("Revoke").IsEnabled || Find<StackPanel>("AndroidPanel").Visibility != Visibility.Collapsed ||
+                    !Text("DeviceStatus").Text.Contains("Windows 1.0.0") || Text("DeviceStatus").Text.Contains("高于")) return 91;
+                Layout(819, 730, preview ? "watch-pc" : null);
+                DisplayCode(invitation, Selected.member, true, Selected.profile);
+                devices.SelectedItem = other;
+                Render(mixed);
+                if (activeCode == null || !Text("CodeHint").Text.Contains("亲情档案 9") || Selected.profile != 15) return 92;
+                devices.SelectedItem = family[0];
+                Layout(819, 740, preview ? "watch-reuse" : null);
+                var filled = new OwnerState { supportsWatch = true, devices = family };
+                Render(OwnerApi.Validate(filled));
+                if (activeCode != null || Button("ReuseKin").IsEnabled || !Text("ProfileText").Text.Contains("已满")) return 93;
+                Render(mixed);
+                DisplayCode(invitation, ordinary.member);
+                Render(filled);
+                if (activeCode == null) return 94;
+                Render(mixed);
+                if (activeCode != null || Selected.id != ordinary.id) return 95;
+                DisplayCode(invitation, "成员丙", true);
+                Render(initial);
+                if (activeCode != null || Button("Kin").IsEnabled || !Text("KinHint").Text.Contains("升级")) return 96;
+                var invalid = new OwnerState { supportsWatch = true, devices = new [] { new Device { id = 1, profile = -1, member = "测试" } } };
+                try { OwnerApi.Validate(invalid); return 97; } catch (InvalidDataException) { }
                 return 0;
             }
             catch (Exception ex)

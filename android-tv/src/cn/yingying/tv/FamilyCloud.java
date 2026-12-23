@@ -29,7 +29,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** One pinned household. Only the status accessors and local unlink run on the UI thread. */
-final class FamilyCloud {
+final class FamilyCloud implements FamilyWatch.Transport {
     static final class Failure extends Exception {
         final int status;
         Failure(String message){this(0,message);}
@@ -71,6 +71,28 @@ final class FamilyCloud {
     }
     String member(){
         synchronized(LOCK){return binding().isEmpty()?"":prefs.getString("member","");}
+    }
+    public String watchScope(){
+        synchronized(LOCK){
+            String id=binding(),profile=prefs.getString("profile","0");
+            return id.isEmpty()||!profile.matches("[1-9][0-9]{0,18}")?"":id+"."+profile;
+        }
+    }
+    public JSONObject watch(String scope,FamilyWatch.Item update,long base)throws Failure{
+        final long started;
+        synchronized(LOCK){
+            if(scope.isEmpty()||!scope.equals(watchScope()))throw new Failure("亲情码已变更");
+            started=generation;
+        }
+        try{
+            JSONObject reply=post("poll",FamilyWatch.request(update,base),started);
+            synchronized(LOCK){
+                current(started);
+                if(!scope.equals(watchScope())||!scope.endsWith("."+FamilyWatch.number(reply,"profile",1)))
+                    throw new Failure("亲情码已变更");
+            }
+            return reply;
+        }catch(Exception e){throw failure(e);}
     }
     void unlink(){
         synchronized(LOCK){
@@ -116,7 +138,8 @@ final class FamilyCloud {
             String id=UUID.randomUUID().toString().replace("-","");
             String proof=scope(id,"");
             if(!id.equals(Keys.open(Keys.seal(app,id,proof),proof)))throw new IOException();
-            JSONObject reply=post("pair",new JSONObject().put("code",digits).put("version",version),started);
+            JSONObject reply=post("pair",new JSONObject().put("code",digits).put("version",version).put("watch",true),started);
+            long profile=reply.has("profile")?FamilyWatch.number(reply,"profile",0):0;
             if(!(reply.opt("member") instanceof String)||!(reply.opt("token") instanceof String))
                 throw new Failure("家庭服务返回了无效的配对信息");
             String name=reply.getString("member").trim(),value=reply.getString("token");
@@ -126,7 +149,7 @@ final class FamilyCloud {
             synchronized(LOCK){
                 current(started);
                 if(!prefs.edit().putString("household",household()).putString("member",name)
-                    .putString("binding",id).putString("record",record).commit()){
+                    .putString("binding",id).putString("record",record).putString("profile",""+profile).commit()){
                     unlink();
                     throw new Failure("配对凭据保存失败，请检查电视存储空间");
                 }
@@ -153,6 +176,16 @@ final class FamilyCloud {
             synchronized(LOCK){
                 current(started);
                 if(device.equals(binding())&&member().equals(result.opt("member"))){
+                    // 1.0.25 could pair for an upgrade, but did not yet store the profile.
+                    if(result.has("profile")){
+                        long profile=FamilyWatch.number(result,"profile",0);
+                        if(profile>0&&watchScope().isEmpty())
+                            prefs.edit().putString("profile",""+profile).apply();
+                        else if(!watchScope().isEmpty()&&!watchScope().endsWith("."+profile)){
+                            unlink();
+                            throw new Failure("亲情码已变更，请重新配对");
+                        }
+                    }
                     FamilyFaults.received(device,request,result);
                 }
             }
@@ -236,6 +269,7 @@ final class FamilyCloud {
             byte[] body=data.toString().getBytes("UTF-8");
             if(body.length>4096)throw new Failure("发送内容过大");
             c=connect(action,started);
+            if("poll".equals(action)&&data.has("watch")){c.setConnectTimeout(2400);c.setReadTimeout(3000);}
             c.setRequestMethod("POST");c.setDoOutput(true);
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
             c.setFixedLengthStreamingMode(body.length);

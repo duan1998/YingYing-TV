@@ -1,7 +1,7 @@
 {
   "name": "百度网盘",
   "description": "解析分享、转存和整理百度网盘文件，从当前任务上传本地文件，并查看账号状态和剩余空间。",
-  "whenToUse": "需要从当前任务上传文件（如海报和背景图）到百度网盘、查看分享内容、转存资源、为莹莹卫视单部作品生成私密分享、列出和整理网盘文件、核对登录状态或容量时使用。",
+  "whenToUse": "需要从当前任务上传文件（如海报和背景图）到百度网盘、查看分享内容、转存资源、为莹莹卫视单部作品生成私密分享、列出和整理网盘文件、核对登录状态或容量时使用。 支持莹莹卫视转存后自动抽帧、转存前试看核验及只读复验。 支持逐集识别片头、片尾并补入网盘时间点。",
   "tools": {
     "cancel_yytv_share": {
       "description": "仅取消莹莹卫视单个一级作品目录的指定分享，不动原文件。默认预演，获授权后才传 dry_run=false。按当前账号分享记录精确核对，取消后回读验证。结果不含作品名、链接、提取码或任何账号和文件编号。",
@@ -25,7 +25,7 @@
       "parameters": {
         "/properties/title": {
           "title": "作品目录名",
-          "description": "精确目录名，例如「示例作品 (2000)」，有年份须保留。不能传路径、链接、文件编号或影视分类。"
+          "description": "精确目录名，例如「示例剧 (2025)」，有年份须保留。不能传路径、链接、文件编号或影视分类。"
         },
         "/properties/period": {
           "title": "有效期（天）",
@@ -49,7 +49,7 @@
       "parameters": {
         "/properties/url": {
           "title": "分享链接",
-          "description": "百度网盘分享链接，可自带提取码。"
+          "description": "百度网盘分享链接（如 https://pan.baidu.com/s/1... 或 pan.baidu.com/share/init?surl=...），可自带 ?pwd=…。"
         },
         "/properties/pwd": {
           "title": "提取码",
@@ -66,7 +66,7 @@
       }
     },
     "transfer_share": {
-      "description": "将百度网盘分享链接中的选定文件或目录转存到用户自己的百度网盘。默认存入插件设置页配置的目录（如 /莹莹卫视），可选自动按片名创建子文件夹。仅在用户明确要求转存/保存到网盘时调用。",
+      "description": "将百度网盘分享链接中的选定文件或目录转存到用户自己的百度网盘。默认存入插件设置页配置的目录（如 /莹莹卫视），可选自动按片名创建子文件夹。仅在用户明确要求转存/保存到网盘时调用。 自动在本机抽帧核验 /莹莹卫视/ 作品目录中新转存的单独视频，在 subtitle_check 返回中文检测结果。pending 项只用 probe_subtitles 续验，勿重复转存。 新剧集自动识别并补入本集首尾时间点，查看 skip_check。",
       "parameters": {
         "/properties/url": {
           "title": "分享链接",
@@ -90,7 +90,7 @@
         },
         "/properties/subfolder": {
           "title": "子文件夹名称",
-          "description": "可选，在目标目录下自动创建的子文件夹名（例如电影名或剧名：示例作品）。"
+          "description": "可选，在目标目录下自动创建的子文件夹名（例如电影名或剧名：示例剧、示例电影）。"
         },
         "/properties/skip_promo_images": {
           "title": "跳过引流小图",
@@ -99,6 +99,10 @@
         "/properties/ondup": {
           "title": "重名处理策略",
           "description": "目标目录已有同名文件时的处理方式：newcopy（默认，保留副本）、skip（跳过）或 overwrite（覆盖）。"
+        },
+        "/properties/defer_segments": {
+          "title": "集中验首尾",
+          "description": "批量入库时，先验字幕并返回本次待查 ID，再由当前任务按季抽三集处理首尾。单集追更省略。"
         }
       }
     },
@@ -136,7 +140,7 @@
         },
         "/properties/items/items/properties/newname": {
           "title": "新名称",
-          "description": "新的文件或文件夹名（不含斜杠，如 示例作品 (2000)）。"
+          "description": "新的文件或文件夹名（不含斜杠，如 示例剧 (2026)）。"
         }
       }
     },
@@ -150,7 +154,7 @@
       }
     },
     "move_files": {
-      "description": "将一个或多个文件或文件夹移动到目标目录（目标目录不存在时自动创建），适合归档已看完的剧集或移入 /Archive 目录。",
+      "description": "将一个或多个文件或文件夹移动到目标目录（目标目录不存在时自动创建），适合归档已看完的剧集或移入 /_待清理 目录。",
       "parameters": {
         "/properties/paths": {
           "title": "源路径列表",
@@ -158,7 +162,7 @@
         },
         "/properties/dest": {
           "title": "目标目录",
-          "description": "移动目标路径（如 /Archive 或 /莹莹卫视/已看完）。"
+          "description": "移动目标路径（如 /_待清理 或 /莹莹卫视/已看完）。"
         },
         "/properties/ondup": {
           "title": "重名处理策略",
@@ -175,7 +179,7 @@
         },
         "/properties/target_dir": {
           "title": "网盘目标目录",
-          "description": "已有的网盘绝对目录，例如 /莹莹卫视/示例作品 (2000)。"
+          "description": "已有的网盘绝对目录，例如 /莹莹卫视/示例剧 (2025)。"
         },
         "/properties/filename": {
           "title": "保存文件名",
@@ -184,6 +188,89 @@
         "/properties/expected_uk": {
           "title": "预期账号 ID",
           "description": "可选，填写 check_status 返回的 uk 数字字符串。账号不符就停止。"
+        }
+      }
+    },
+    "preview_subtitles": {
+      "description": "在转存前用本机中文 OCR 验证获准试看画面的字幕。只读取当前任务的取样包并核对原名、文件 ID，不读账号，不转存。仅返回统计与时间点，样本不足时不可判为无字幕。",
+      "parameters": {
+        "/properties/local_path": {
+          "title": "预览取样包",
+          "description": "当前任务 JSON 相对路径。包含 fs_id、name 和 frames，每帧有秒数 at 和画面下三分之一 JPEG 的 Base64 字段 jpeg。"
+        },
+        "/properties/name": {
+          "title": "原始文件名",
+          "description": "须与同一分享中的原文件名匹配，含扩展名。"
+        },
+        "/properties/fs_id": {
+          "title": "文件 ID",
+          "description": "原始分享文件的精确字符串 ID。"
+        }
+      }
+    },
+    "probe_subtitles": {
+      "description": "只读复验本人百度网盘 /莹莹卫视/ 作品目录中指定 ID 的视频。读取有限预览片段并在本机抽帧识别中文，返回统计和待查 ID。不会写入、删除或创建分享。",
+      "parameters": {
+        "/properties/dir": {
+          "title": "作品目录",
+          "description": "以 /莹莹卫视/ 开头的作品目录绝对路径。"
+        },
+        "/properties/fs_ids": {
+          "title": "视频 ID",
+          "description": "从目标目录 list_files 读取的 1 至 12 个字符串 ID，请勿混入分享源 ID。"
+        }
+      }
+    },
+    "probe_segments": {
+      "description": "在本机用同一作品、同一季各集首尾的音画交叉识别片头和片尾。默认只读。获授权后可仅在作品的 YYTV-首尾 子目录新增可信时间点，不覆盖、改名或分享。返回跳点、依据和待处理 ID。",
+      "parameters": {
+        "/properties/dir": {
+          "title": "作品目录",
+          "description": "位于 /莹莹卫视/ 下的确切作品目录。"
+        },
+        "/properties/fs_ids": {
+          "title": "视频 ID",
+          "description": "目标文件夹已核对的 1 至 8 个视频 ID。"
+        },
+        "/properties/neighbors": {
+          "title": "补相邻参考集",
+          "description": "样本不够时允许在本目录补最多两集同剧同季参考，符合条件时也可为参考集增加标记。"
+        },
+        "/properties/preload_fs_ids": {
+          "title": "预读下一批",
+          "description": "回填时可仅预读同季接下来的 1 到 3 个视频 ID，与本批共不超过 8 个。不可与补参考集同时启用。预读集需另行比对核验后才可写入。"
+        },
+        "/properties/season_from": {
+          "title": "实测的三集样本",
+          "description": "先只读实测同一版本、同季三集正片，返回 season_pattern 后可用这三个不同样本 ID 复用吻合的边界。目标不能包含样本。已知存在相反证据时禁用对应端。"
+        },
+        "/properties/season_mask": {
+          "title": "复用范围",
+          "description": "只能缩小已通过的范围。1 片头，2 片尾，3 两端。"
+        },
+        "/properties/season_only": {
+          "title": "只复用一致部分",
+          "description": "开启后只读取完整点播清单核对片长并应用样本一致部分。默认对不同的另一端逐集取样。"
+        },
+        "/properties/focus": {
+          "title": "只补查一端",
+          "description": "按指定正片直接比对片头或片尾，不推算，不自动添加邻集。适合已有一端时间点或另一端曾取样失败时使用。"
+        },
+        "/properties/readback": {
+          "title": "回读跳点",
+          "description": "只核验指定正片已有的时间点文件，不读视频。需核对目标账号，不与发布、抽样、复用或预读同时使用。"
+        },
+        "/properties/expect_preview": {
+          "title": "核对预览",
+          "description": "回填时可原样传入同批次的 preview_id。视频身份、时长、推算来源或时间点变化时，本次不写入。"
+        },
+        "/properties/publish": {
+          "title": "写入时间点",
+          "description": "默认只读。仅用户委托入库或回填才可开启，证据不足跳过。"
+        },
+        "/properties/expected_uk": {
+          "title": "目标账号",
+          "description": "写入或回读时必传，使用本次 check_status 的 uk 数字字符串。"
         }
       }
     }

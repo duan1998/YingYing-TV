@@ -13,8 +13,8 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
 
-[assembly: AssemblyVersion("1.0.24")]
-[assembly: AssemblyInformationalVersion("1.0.24")]
+[assembly: AssemblyFileVersion("1.0.26.36")]
+[assembly: AssemblyInformationalVersion("1.0.26")]
 
 namespace YYTV.FamilyOwner
 {
@@ -28,6 +28,9 @@ namespace YYTV.FamilyOwner
         OwnerState state;
         Invite activeCode;
         string recipient;
+        bool kinCode;
+        long reusedProfile;
+        const int ProfileLimit = 6;
         bool connected, busy, rendering, expanded, showBatches;
         const string SyncHint = "窗口打开时每 30 秒同步一次，最小化后仍会同步。";
         readonly HashSet<Tuple<long, long>> unread = new HashSet<Tuple<long, long>>();
@@ -68,7 +71,7 @@ namespace YYTV.FamilyOwner
             devices.SelectionChanged += delegate {
                 if (!rendering) { expanded = showBatches = false; RenderDetails(); EnableActions(); }
             };
-            foreach (string name in new [] { "FirstPreset", "SecondPreset", "Myself" })
+            foreach (string name in new [] { "FirstPreset", "SecondPreset", "ThirdPreset", "Myself" })
                 Button(name).Click += (sender, e) => {
                     member.Text = (string)((Button)sender).Content;
                     member.Focus();
@@ -91,11 +94,16 @@ namespace YYTV.FamilyOwner
                 UpdateAlert();
             };
             Button("Invite").Click += async delegate { await CreateInvitation(); };
+            Button("Kin").Click += async delegate { await CreateInvitation(true); };
+            Button("ReuseKin").Click += async delegate {
+                Device selected = Selected;
+                if (CanReuse(selected)) await CreateInvitation(true, selected);
+            };
             Button("Done").Click += delegate {
                 HideCode();
                 member.Clear();
                 member.Focus();
-                Feedback("收起后，未使用的成员码仍在有效期内。为同一称呼生成新码会让旧码失效。");
+                Feedback("收起不会撤销配对码。要加入已有亲情档案，请选中已绑定的设备，点「续发同档码」。");
             };
             Button("EventToggle").Click += delegate {
                 expanded = !expanded;
@@ -142,13 +150,27 @@ namespace YYTV.FamilyOwner
             });
         }
 
+        int ProfileCount(long profile)
+        {
+            return state.devices.Count(d => d.profile == profile);
+        }
+
+        bool CanReuse(Device d)
+        {
+            return state != null && state.supportsWatch && d != null && d.profile > 0 &&
+                ProfileCount(d.profile) < ProfileLimit && ValidText(d.member);
+        }
+
         void EnableActions()
         {
             Device d = Selected;
             bool ready = connected && !busy;
-            bool available = ready && d != null && d.request == null;
+            bool available = ready && d != null && !d.IsWindows && d.request == null;
             Button("Reload").IsEnabled = !busy;
-            Button("Invite").IsEnabled = ready && ValidText(member.Text);
+            bool canInvite = ready && activeCode == null && ValidText(member.Text);
+            Button("Invite").IsEnabled = canInvite;
+            Button("Kin").IsEnabled = canInvite && state.supportsWatch;
+            Button("ReuseKin").IsEnabled = ready && activeCode == null && CanReuse(d);
             Button("Diagnose").IsEnabled = available;
             Button("Refresh").IsEnabled = available;
             Button("Revoke").IsEnabled = ready && d != null;
@@ -166,12 +188,28 @@ namespace YYTV.FamilyOwner
             Device selected = sorted.FirstOrDefault(d => d.id == previous) ?? sorted.FirstOrDefault();
             if (activeCode != null && state != null)
             {
-                Device joined = sorted.FirstOrDefault(d => d.member == recipient && !state.devices.Any(old => old.id == d.id));
-                if (joined != null)
+                // An invite response has no profile id. A new kin code may be used repeatedly,
+                // so never match a newly created profile to a device by display name.
+                if (kinCode)
                 {
-                    HideCode();
-                    selected = joined;
-                    Feedback(joined.Description + " 已加入家庭。");
+                    int count = sorted.Count(d => d.profile == reusedProfile);
+                    if (!fresh.supportsWatch || (reusedProfile > 0 && (count == 0 || count >= ProfileLimit)))
+                    {
+                        HideCode();
+                        Feedback(!fresh.supportsWatch ? "家庭服务暂不支持亲情码。" :
+                            count == 0 ? "此档案没有已绑定设备，已收起亲情码。" : "此亲情档案已绑定 6 台设备，已收起亲情码。");
+                    }
+                }
+                else
+                {
+                    Device joined = sorted.FirstOrDefault(d => d.profile == 0 && d.member == recipient &&
+                        !state.devices.Any(old => old.id == d.id));
+                    if (joined != null)
+                    {
+                        HideCode();
+                        selected = joined;
+                        Feedback(joined.Description + " 已加入家庭。");
+                    }
                 }
             }
             // First synchronization is a baseline. Later batches stay visible until reviewed,
@@ -190,11 +228,16 @@ namespace YYTV.FamilyOwner
             else if (devices.IsKeyboardFocusWithin) devices.ScrollIntoView(selected);
             var versions = sorted.GroupBy(d => d.version).OrderByDescending(g => g.Key).ToArray();
             Show("VersionPanel", sorted.Length > 0);
-            Text("Versions").Text = String.Join("     ", versions.Select(g => VersionName(g.Key) + " × " + g.Count()));
+            Text("Versions").Text = String.Join("  ", versions.Select(g => VersionName(g.Key) + " × " + g.Count()));
             Text("VersionHint").Text = versions.Length > 1 ? "共 " + versions.Length + " 个版本" : "版本一致";
             Text("VersionHint").Foreground = Color(versions.Length > 1 ? "Warn" : "Mint");
             Text("ListHint").Text = "还没有绑定设备";
             Show("EmptyList", sorted.Length == 0);
+            Show("WatchGuide", state.supportsWatch);
+            Text("KinHint").Text = state.supportsWatch ?
+                "一次码限 1 台。新建亲情码会独立建档，同码最多 6 台共享进度，过期后仍可续播。" :
+                "家庭服务暂不支持亲情码，请升级服务。一次码仍可绑定 1 台设备。";
+            Text("KinHint").Foreground = Color(state.supportsWatch ? "Muted" : "Warn");
             Text("Link").Text = "已同步  " + DateTime.Now.ToString("HH:mm:ss");
             Find<System.Windows.Shapes.Ellipse>("LinkLamp").Fill = Color("Mint");
             Text("Release").Text = state.release == null ? "暂无已发布的家庭版" :
@@ -240,7 +283,7 @@ namespace YYTV.FamilyOwner
             Text("Presence").Foreground = Color(d.Online ? "Mint" : "Muted");
             var published = state.release;
             string version = VersionName(d.version);
-            if (published != null && d.version > 0 && d.version != published.code)
+            if (!d.IsWindows && published != null && d.version > 0 && d.version != published.code)
                 version += d.version < published.code ? "（可更新）" : "（高于发布版）";
             Text("DeviceStatus").Text = version + "    ·    最近联系  " + Clock.When(d.seen);
         }
@@ -278,6 +321,17 @@ namespace YYTV.FamilyOwner
             Text("Title").Text = d.member;
             Text("Title").ToolTip = d.member;
             Text("DeviceId").Text = "设备 " + d.id;
+            Show("WatchPanel", state.supportsWatch);
+            Show("ReuseKin", d.profile > 0);
+            Text("ProfileText").Foreground = Color(d.profile > 0 ? "Mint" : "Muted");
+            int count = d.profile > 0 ? ProfileCount(d.profile) : 0;
+            Text("ProfileText").Text = d.profile > 0 ?
+                "亲情档案 " + d.profile + "   ·   " + count + " / " + ProfileLimit +
+                " 台   ·   " + (count >= ProfileLimit ? "已满" : "共享观看进度") :
+                "普通绑定   ·   这台设备未加入亲情档案";
+            Show("WindowsPanel", d.IsWindows);
+            Show("AndroidPanel", !d.IsWindows);
+            if (d.IsWindows) return;
             RenderFaults(d);
             Text("Consent").Text = d.request == null ? "请求发出后，需要家人在设备上确认。" :
                 (d.request.action == "diagnose" ? "已请求诊断" : "已请求刷新片库") + "，正在等待家人确认。";
@@ -302,14 +356,21 @@ namespace YYTV.FamilyOwner
             if (!expanded) Find<ScrollViewer>("EventScroll").ScrollToHome();
         }
 
-        void DisplayCode(Invite result, string name)
+        void DisplayCode(Invite result, string name, bool kin = false, long profile = 0)
         {
             activeCode = result;
             recipient = name;
+            kinCode = kin;
+            reusedProfile = profile;
+            Text("InviteTitle").Text = !kin ? "一次性成员码" : profile > 0 ? "同档亲情码" : "新档亲情码";
+            Text("CodeHint").Text = !kin ? "只发给这位家人，绑定一次后失效。" :
+                (profile > 0 ? "加入亲情档案 " + profile : "此码新建独立档案") +
+                "，最多 6 台共享进度。码过期后，已绑定设备仍可续播。";
             Text("Code").Text = result.code.Insert(4, " ");
             Text("ForMember").Text = name;
             Show("InviteEntry", false);
             Show("Invitation", true);
+            EnableActions();
             UpdateCountdown(Clock.Now);
         }
 
@@ -317,10 +378,14 @@ namespace YYTV.FamilyOwner
         {
             activeCode = null;
             recipient = null;
+            kinCode = false;
+            reusedProfile = 0;
+            Text("InviteTitle").Text = "邀请家人";
             Text("Code").Text = "";
             Text("ForMember").Text = "";
             Show("Invitation", false);
             Show("InviteEntry", true);
+            EnableActions();
         }
 
         void UpdateCountdown(long now)
@@ -329,8 +394,10 @@ namespace YYTV.FamilyOwner
             long remaining = activeCode.expires - now;
             if (remaining <= 0)
             {
+                bool wasKin = kinCode;
                 HideCode();
-                Feedback("成员码已过期。如有需要，请重新生成。");
+                Feedback(wasKin ? "亲情码已过期，已绑定设备仍能续播。添加新设备请选中原设备，点「续发同档码」。" :
+                    "成员码已过期。如有需要，请重新生成。");
                 return;
             }
             Text("Remaining").Text = String.Format("还剩 {0:00}:{1:00}", remaining / 60, remaining % 60);
@@ -392,20 +459,22 @@ namespace YYTV.FamilyOwner
             }
         }
 
-        async Task CreateInvitation()
+        async Task CreateInvitation(bool kin = false, Device reuse = null)
         {
-            if (busy || !connected) return;
-            string name = member.Text.Trim();
+            if (busy || !connected || activeCode != null || (kin && !state.supportsWatch)) return;
+            if (reuse != null && (!kin || !CanReuse(reuse))) return;
+            string name = reuse == null ? member.Text.Trim() : reuse.member;
             if (!ValidText(name)) return;
             busy = true;
             EnableActions();
-            Feedback("正在生成成员码…");
+            Feedback(kin ? "正在生成亲情码…" : "正在生成成员码…");
             try
             {
-                Invite result = await Task.Run(() => service.Issue(name));
-                DisplayCode(result, name);
+                Invite result = await Task.Run(() => service.Issue(name, kin, reuse == null ? 0 : reuse.id));
+                DisplayCode(result, name, kin, reuse == null ? 0 : reuse.profile);
                 Find<StackPanel>("Invitation").BringIntoView();
-                Feedback("请家人打开「家庭管理」并选择「输入成员码」。电视从「检测更新」进入，手机和平板从「我的」进入。");
+                Feedback(kin ? "只发给共享进度的家人。请在每台设备上输入同一亲情码，收起后可续发同档码。" :
+                    "请家人打开「家庭管理」并选择「输入成员码」。电视从「检测更新」进入，手机和平板从「我的」进入。");
             }
             catch (Exception ex) { Feedback(Error(ex), true); }
             finally { busy = false; EnableActions(); }

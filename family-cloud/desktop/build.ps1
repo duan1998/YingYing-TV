@@ -8,7 +8,7 @@ $out = Join-Path (Split-Path -Parent $PSScriptRoot) 'build'
 $owner = Join-Path $out 'YYTV-Owner.exe'
 $inbox = Join-Path $out 'YYTV-FaultInbox.exe'
 $source = Join-Path (Split-Path -Parent $PSScriptRoot) 'alerts\FaultInbox.cs'
-$common = @('/nologo', '/codepage:65001', '/platform:x64', '/optimize+', '/warnaserror+',
+$common = @('/nologo', '/define:SINGLE_ACCOUNT_OWNER', '/codepage:65001', '/platform:x64', '/optimize+', '/warnaserror+',
     '/reference:System.Security.dll', '/reference:System.Web.Extensions.dll')
 Push-Location -LiteralPath $PSScriptRoot
 try {

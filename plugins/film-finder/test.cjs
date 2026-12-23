@@ -58,3 +58,12 @@ test('the offline verifier refuses unrelated paths and incorrect byte counts', a
   await assert.rejects(logic.yyLibrary(params));
   assert.equal((await logic.yyLibrary({...params, delivery:'links'})).status, 'links');
 });
+
+test('segment plan separates seasons, samples start/middle/end and defaults to read only',()=>{
+  const files=[1,2].flatMap(season=>[1,2,3,4,5].map(n=>({filename:title+' S0'+season+'E0'+n+'.mp4',fs_id:String(100*season+n)})));
+  const plan=logic.planSegments({dir:'/莹莹卫视/'+title,files});
+  assert.equal(plan.samples.length,2);
+  assert.deepEqual([...plan.samples[0].episodes],[1,3,5]);
+  assert.deepEqual([...plan.samples[1].pending[0].args.season_from],['201','203','205']);
+  for(const batch of [...plan.batches,...plan.samples,...plan.samples.flatMap(s=>s.pending)])assert.equal(batch.args.publish,false);
+});

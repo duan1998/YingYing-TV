@@ -20,6 +20,8 @@ namespace YYTV.FamilyOwner
         public Release release { get; set; }
         public Notice notice { get; set; }
         public bool supportsFaults { get; set; }
+        public bool supportsWatch { get; set; }
+
     }
 
     // Keep private link text and PINs out of the notice and invitation fields.
@@ -28,14 +30,16 @@ namespace YYTV.FamilyOwner
         internal static readonly Regex Code = new Regex(@"(?:提取码|提取密码|访问码|密码)\s*[:：]?\s*([A-Za-z0-9]{4})(?![A-Za-z0-9])");
         internal static bool Sensitive(string text)
         {
-            return !String.IsNullOrEmpty(text) && (text.IndexOf("://", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            return !String.IsNullOrEmpty(text) && (text.IndexOf("pan.baidu.com", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 text.IndexOf("?pwd=", StringComparison.OrdinalIgnoreCase) >= 0 || Code.IsMatch(text));
         }
     }
 
+
     public sealed class Device : INotifyPropertyChanged
     {
         public long id { get; set; }
+        public long profile { get; set; }
         public string member { get; set; }
         public int version { get; set; }
         public long seen { get; set; }
@@ -45,9 +49,10 @@ namespace YYTV.FamilyOwner
         public bool? auto { get; set; }
         public Fault[] faults { get; set; }
 
-        public string Label { get { return member; } }
+        public string Label { get { return "#" + id + "  " + member + (profile > 0 ? "  ·  档案 " + profile : ""); } }
         public string Summary { get { return Release.Label(version) + "   ·   " + Clock.When(seen); } }
-        public string Description { get { return member + "（设备 " + id + "）"; } }
+        public string Description { get { return member + "（设备 " + id + (profile > 0 ? "，亲情档案 " + profile : "") + "）"; } }
+        public bool IsWindows { get { return version == Release.WindowsCode; } }
         public bool HasFaults { get { return faults != null && faults.Length > 0; } }
         public bool Online { get; private set; }
         public event PropertyChangedEventHandler PropertyChanged;
@@ -96,12 +101,14 @@ namespace YYTV.FamilyOwner
 
     public sealed class Release
     {
+        internal const int WindowsCode = 100001;
         public int code { get; set; }
         public string name { get; set; }
         public static string Label(int code)
         {
             if (code <= 0) return "版本未知";
-            return code >= 25 && code <= 34 ? "1.0." + (code - 10) : "版本号 " + code;
+            if (code == WindowsCode) return "Windows 1.0.0";
+            return code >= 25 && code <= 38 ? "1.0." + (code - 10) : "版本号 " + code;
         }
     }
 
@@ -183,6 +190,7 @@ namespace YYTV.FamilyOwner
     public sealed class OwnerApi
     {
         internal sealed class ConfigError : Exception { }
+
         sealed class Config
         {
             public string @base { get; set; }
@@ -249,7 +257,7 @@ namespace YYTV.FamilyOwner
         internal static bool AcceptLeaf(byte[] expected, X509Certificate certificate)
         {
             if (certificate == null || expected == null || expected.Length == 0) return false;
-            // Exact public leaf supplied during local setup, independent of the OS trust store.
+            // This dedicated service uses a pinned self-signed leaf, independent of the OS trust store.
             byte[] raw = certificate.GetRawCertData();
             if (!expected.SequenceEqual(raw)) return false;
             using (var leaf = new X509Certificate2(raw))
@@ -328,7 +336,9 @@ namespace YYTV.FamilyOwner
             }
             catch (WebException ex)
             {
+
                 if (ex.Response != null) ex.Response.Close();
+
                 throw;
             }
         }
@@ -337,6 +347,7 @@ namespace YYTV.FamilyOwner
         {
             return Validate(Call<OwnerState>("state"));
         }
+
 
         internal static OwnerState Validate(OwnerState result)
         {
@@ -348,6 +359,8 @@ namespace YYTV.FamilyOwner
             foreach (var d in result.devices)
             {
                 d.UpdateOnline(now);
+                if (!result.supportsWatch) d.profile = 0;
+                if (d.profile < 0) throw new InvalidDataException();
                 if (!result.supportsFaults) { d.auto = null; d.faults = null; }
                 var batches = d.faults ?? new Fault[0];
                 if (batches.Length > 12 || batches.Any(f => f == null || !f.Valid()) ||
@@ -358,10 +371,21 @@ namespace YYTV.FamilyOwner
             return result;
         }
 
-        public Invite Issue(string member)
+        internal static object InviteBody(string member, bool kin, long reuse)
         {
-            if (String.IsNullOrWhiteSpace(member) || member.Length > 12) throw new InvalidDataException();
-            var result = Call<Invite>("invite", new { member });
+            if (String.IsNullOrWhiteSpace(member) || member.Length > 12 || reuse < 0 || (!kin && reuse != 0))
+                throw new InvalidDataException();
+            if (!kin) return new { member };
+            // The server resolves the selected device to its profile. Never send a profile id as reuse.
+            if (reuse != 0) return new { member, kin, reuse };
+            return new { member, kin };
+        }
+
+        public Invite Issue(string member) { return Issue(member, false, 0); }
+
+        public Invite Issue(string member, bool kin, long reuse)
+        {
+            var result = Call<Invite>("invite", InviteBody(member, kin, reuse));
             if (!result.Valid(Clock.Now)) throw new InvalidDataException();
             return result;
         }

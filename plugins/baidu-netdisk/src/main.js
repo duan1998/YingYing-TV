@@ -200,6 +200,27 @@ async function cancelYYTVShare(callId, args) {
   return sendError(callId,'CANCEL_UNCONFIRMED',dry_run ? messages.check : messages.unconfirmed);
 }
 
+async function checkPreview(callId,args) {
+  const {local_path:path,fs_id,name}=args;
+  if(typeof path!=='string'||path.length>220||!/^([a-z0-9_-]{1,64}\/){0,8}[a-z0-9_-]{1,64}\.json$/i.test(path)||
+     typeof fs_id!=='string'||!/^[1-9]\d{0,19}$/.test(fs_id)||typeof name!=='string'||!name||name.length>245) {
+    return sendError(callId,'INVALID_PARAMS','请指定本任务内的预览取样包相对路径和视频原名、ID。');
+  }
+  try{
+    const r=await cindy.fs({callId,root:'workdir',op:'read',path,encoding:'base64'});
+    if(!r.ok||!r.content||r.content.length>9333336)throw Error();
+    const bytes=r.content.length/4*3-(r.content.endsWith('==')?2:r.content.endsWith('=')?1:0);
+    const id=crypto.randomUUID();
+    for(let pos=0;pos<r.content.length;pos+=224000) {
+      const final=pos+224000>=r.content.length,params={id,pos,data:r.content.slice(pos,pos+224000)};
+      if(final)Object.assign(params,{bytes,fs_id,name});
+      const result=await cindy.node.request({method:final?'pan/preview_subtitles':'pan/preview_chunk',params,
+        callId,cancelWithCall:true,timeoutMs:55000});
+      if(!result.ok) return sendError(callId,'OCR_UNCONFIRMED',result.message||'未能确认预览字幕。');
+      if(final)return cindy.send({type:'tool-result',callId,ok:true,result:result.result});
+    }
+  } catch {return sendError(callId,'PREVIEW_ERROR','预览取样文件读取失败或过大，未能确认字幕。');}
+}
 cindy.onHostMessage(async function (msg) {
   if (!msg) return;
   if (msg.type === 'host-context-changed') {
@@ -209,6 +230,7 @@ cindy.onHostMessage(async function (msg) {
   if (msg.type !== 'tool-call') return;
 
   const args = msg.args && typeof msg.args === 'object' ? msg.args : {};
+  if (msg.tool === 'preview_subtitles') return checkPreview(msg.callId,args);
   if (msg.tool === 'cancel_yytv_share') return cancelYYTVShare(msg.callId,args);
   if (msg.tool === 'create_yytv_share') return createYYTVShare(msg.callId,args);
   const cfg = await loadConfig();
@@ -218,7 +240,18 @@ cindy.onHostMessage(async function (msg) {
   let params = {};
   let timeoutMs = 45000;
 
-  if (msg.tool === 'check_status') {
+  if (msg.tool === 'probe_segments') {
+    method='pan/probe_segments';
+    params={dir:args.dir,fs_ids:args.fs_ids,publish:args.publish===true,
+      neighbors:args.neighbors===true,expected_uk:args.expected_uk,preload_fs_ids:args.preload_fs_ids,
+      season_from:args.season_from,season_mask:args.season_mask,season_only:args.season_only,focus:args.focus,
+      readback:args.readback,expect_preview:args.expect_preview};
+    timeoutMs=115000;
+  } else if (msg.tool === 'probe_subtitles') {
+    method='pan/probe_subtitles';
+    params={dir:args.dir,fs_ids:args.fs_ids};
+    timeoutMs=110000;
+  } else if (msg.tool === 'check_status') {
     method = 'pan/status';
     params = { default_target_dir: cfg.defaultTargetDir };
   } else if (msg.tool === 'inspect_share') {
@@ -249,11 +282,12 @@ cindy.onHostMessage(async function (msg) {
           ? args.target_dir.trim()
           : cfg.defaultTargetDir,
       subfolder: typeof args.subfolder === 'string' ? args.subfolder.trim() : '',
+      defer_segments: args.defer_segments === true,
       skip_promo_images:
         typeof args.skip_promo_images === 'boolean' ? args.skip_promo_images : cfg.skipPromoImages,
       ondup: typeof args.ondup === 'string' ? args.ondup : 'newcopy',
     };
-    timeoutMs = 60000;
+    timeoutMs = 115000;
   } else if (msg.tool === 'list_files') {
     method = 'pan/list_files';
     params = {

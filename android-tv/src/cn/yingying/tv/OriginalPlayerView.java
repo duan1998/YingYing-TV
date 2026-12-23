@@ -2,6 +2,7 @@ package cn.yingying.tv;
 
 import android.content.Context;
 import android.media.MediaPlayer;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.widget.VideoView;
@@ -18,6 +19,7 @@ import androidx.media3.exoplayer.DecoderCounters;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.source.ProgressiveMediaSource;
 
 /** Uses the same SurfaceView and transport controls as the system player.
@@ -29,6 +31,7 @@ final class OriginalPlayerView extends VideoView {
         void tracks(String description);
     }
     private final Handler main=new Handler(Looper.getMainLooper());
+    private final CaptionPreference captions;
     private ExoPlayer player;
     private Events events;
     private MediaPlayer.OnPreparedListener prepared;
@@ -38,7 +41,12 @@ final class OriginalPlayerView extends VideoView {
     private boolean ready,rendered,reported,buffering,seeking,failed,closed;
     private int width,height;
     private float aspect;
-    OriginalPlayerView(Context context){super(context);}
+    private int cueBatches,hanBatches;
+    private boolean ffmpegAudio;
+    OriginalPlayerView(Context context,CaptionPreference preference){
+        super(context);
+        captions=preference;
+    }
     @Override public void setOnPreparedListener(MediaPlayer.OnPreparedListener v){prepared=v;}
     @Override public void setOnInfoListener(MediaPlayer.OnInfoListener v){info=v;}
     @Override public void setOnErrorListener(MediaPlayer.OnErrorListener v){error=v;}
@@ -51,13 +59,22 @@ final class OriginalPlayerView extends VideoView {
             .setBufferDurationsMs(8000,22000,1200,2500)
             .setTargetBufferBytes(24*1024*1024)
             .setPrioritizeTimeOverSizeThresholds(false).build();
+        // Keep platform codecs first. The bundled extension only supplies audio.
+        DefaultRenderersFactory renderers=new DefaultRenderersFactory(context).setEnableDecoderFallback(true);
+        if(Build.VERSION.SDK_INT>=21)
+            renderers.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON);
         player=new ExoPlayer.Builder(context)
-            .setRenderersFactory(new DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+            .setRenderersFactory(renderers)
             .setLoadControl(load).build();
         player.setAudioAttributes(AudioAttributes.DEFAULT,true);
         player.addListener(listener);
         player.setVideoSurfaceView(this);
-        if(external)ExoTracks.apply(player,PlayTracks.DEFAULT,PlayTracks.FILE);
+        player.addAnalyticsListener(new AnalyticsListener(){
+            @Override public void onAudioDecoderInitialized(EventTime event,String name,long time,long duration){
+                ffmpegAudio=name.startsWith("ffmpeg");
+            }
+        });
+        ExoTracks.prepare(player,captions,external);
         player.setMediaSource(new ProgressiveMediaSource.Factory(OriginalDataSource.factory(source))
             .createMediaSource(MediaItem.fromUri(OriginalDataSource.uri(source))),Math.max(0,start));
         player.prepare();
@@ -112,6 +129,13 @@ final class OriginalPlayerView extends VideoView {
                 if(text.length()>0)text.append('\n');
                 text.append(c.text);
             }
+            if(!group.cues.isEmpty()){
+                cueBatches++;
+                for(int i=0;i<text.length();i++){
+                    char ch=text.charAt(i);
+                    if(ch>=0x3400&&ch<=0x9fff){hanBatches++;break;}
+                }
+            }
             events.subtitle(text.toString(),group);
         }
     };
@@ -145,8 +169,20 @@ final class OriginalPlayerView extends VideoView {
         DecoderCounters v=player.getVideoDecoderCounters(),a=player.getAudioDecoderCounters();
         if(v!=null)v.ensureUpdated();
         if(a!=null)a.ensureUpdated();
+        int subs=0;
+        String selected="none";
+        for(Tracks.Group g:player.getCurrentTracks().getGroups()){
+            if(g.getType()!=C.TRACK_TYPE_TEXT)continue;
+            subs+=g.length;
+            for(int i=0;i<g.length;i++)if(g.isTrackSelected(i)){
+                String tag=g.getTrackFormat(i).language;
+                selected=tag!=null&&tag.matches("[A-Za-z]{2,3}(-[a-zA-Z]{2,4}){0,2}")?tag:"und";
+            }
+        }
         return "state="+player.getPlaybackState()+" frames="+(v==null?0:v.renderedOutputBufferCount)
             +" dropped="+(v==null?0:v.droppedBufferCount)+" audio="+(a==null?0:a.renderedOutputBufferCount)
+            +" ffmpegAudio="+ffmpegAudio+" subCount="+subs+" selectedSub="+selected
+            +" cues="+cueBatches+" hanCues="+hanBatches
             +" buffered="+player.getTotalBufferedDuration()+" speed="+player.getPlaybackParameters().speed;
     }
     @Override public void stopPlayback(){

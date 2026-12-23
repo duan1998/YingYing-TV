@@ -20,10 +20,49 @@ final class ExoTracks {
 
     // Keep the group from the menu snapshot. A refreshed manifest may reorder the groups.
     private static final Map<Player,List<Choice>> menus=new WeakHashMap<>();
+    private static final Map<Player,CaptionPreference> captions=new WeakHashMap<>();
     private static final class Choice {
         final TrackGroup group;
         final int index;
         Choice(Tracks.Group group,int index){this.group=group.getMediaTrackGroup();this.index=index;}
+        String key(){
+            Format f=group.getFormat(index);
+            return group.id+"\n"+index+"\n"+f.id+"\n"+f.language+"\n"+f.label+"\n"+f.sampleMimeType;
+        }
+    }
+
+    static void prepare(Player player,CaptionPreference preference,boolean external){
+        captions.put(player,preference);
+        if(external||preference.off()){
+            apply(player,PlayTracks.DEFAULT,PlayTracks.FILE);
+            return;
+        }
+        // Choose once, after extractor formats and decoder support become known.
+        // Remove before applying so later user changes never trigger another auto-selection.
+        player.addListener(new Player.Listener(){
+            @Override public void onTracksChanged(Tracks tracks){
+                if(!tracks.containsType(C.TRACK_TYPE_TEXT))return;
+                player.removeListener(this);
+                int best=0;
+                TrackSelectionOverride replacement=null;
+                for(Tracks.Group g:tracks.getGroups()){
+                    if(g.getType()!=C.TRACK_TYPE_TEXT)continue;
+                    for(int i=0;i<g.length;i++){
+                        if(!g.isTrackSupported(i))continue;
+                        Format f=g.getTrackFormat(i);
+                        int score=preference.score(new Choice(g,i).key(),f.language,f.label,
+                            (f.selectionFlags&C.SELECTION_FLAG_FORCED)!=0,
+                            (f.roleFlags&C.ROLE_FLAG_COMMENTARY)!=0,
+                            (f.selectionFlags&C.SELECTION_FLAG_DEFAULT)!=0);
+                        if(score<=best)continue;
+                        best=score;
+                        replacement=g.isTrackSelected(i)?null:new TrackSelectionOverride(g.getMediaTrackGroup(),i);
+                    }
+                }
+                if(replacement!=null)player.setTrackSelectionParameters(player.getTrackSelectionParameters()
+                    .buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT,false).setOverrideForType(replacement).build());
+            }
+        });
     }
 
     static PlayTracks list(Player player,boolean external){
@@ -76,14 +115,17 @@ final class ExoTracks {
     static void apply(Player player,int audio,int subtitle){
         if(player==null||audio==PlayTracks.DEFAULT&&subtitle==PlayTracks.DEFAULT)return;
         TrackSelectionParameters.Builder builder=player.getTrackSelectionParameters().buildUpon();
+        String selected=null;
         if(audio>=0)select(player,builder,C.TRACK_TYPE_AUDIO,audio);
         if(subtitle==PlayTracks.OFF||subtitle==PlayTracks.FILE){
             // Local subtitle files are rendered by the TV's overlay, never on top of a second cue.
             builder.clearOverridesOfType(C.TRACK_TYPE_TEXT).setTrackTypeDisabled(C.TRACK_TYPE_TEXT,true);
-        }else if(subtitle>=0)select(player,builder,C.TRACK_TYPE_TEXT,subtitle);
+        }else if(subtitle>=0)selected=select(player,builder,C.TRACK_TYPE_TEXT,subtitle).key();
         player.setTrackSelectionParameters(builder.build());
+        CaptionPreference preference=captions.get(player);
+        if(preference!=null&&(subtitle==PlayTracks.OFF||subtitle>=0))preference.remember(selected);
     }
-    private static void select(Player player,TrackSelectionParameters.Builder builder,int type,int id){
+    private static Choice select(Player player,TrackSelectionParameters.Builder builder,int type,int id){
         List<Choice> choices;
         synchronized(menus){choices=menus.get(player);}
         if(choices!=null&&id<choices.size()){
@@ -93,7 +135,7 @@ final class ExoTracks {
                         !group.isTrackSupported(selected.index))continue;
                 builder.setTrackTypeDisabled(type,false).setOverrideForType(
                     new TrackSelectionOverride(group.getMediaTrackGroup(),selected.index));
-                return;
+                return selected;
             }
         }
         throw new IllegalStateException("轨道已变化，请重新选择");

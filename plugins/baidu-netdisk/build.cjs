@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const files = [
   'ghost.json', 'main.js', 'settings.html', 'settings.js',
-  'locales/en.json', 'locales/zh-CN.json', 'node/worker.cjs'
+  'locales/en.json', 'locales/zh-CN.json', 'node/worker.cjs',
+  'node/episode-evidence.cjs', 'node/episode-scan.cjs', 'node/marker-readback.cjs', 'node/read-lines.ps1', 'node/season-cuts.cjs', 'node/subtitle-ocr.cjs', 'node/subtitle-source.cjs'
 ];
 
 function prepare(appId, channel) {
@@ -15,7 +16,7 @@ function prepare(appId, channel) {
   const result = new Map();
   for (const name of files) {
     let text = fs.readFileSync(path.join(__dirname, 'src', name), 'utf8');
-    if (name === 'node/worker.cjs') {
+    if (['node/worker.cjs','node/subtitle-source.cjs','node/marker-readback.cjs'].includes(name)) {
       for (const [key, value] of [['APP_ID', appId], ['CHANNEL', channel]]) {
         const placeholder = "const " + key + " = '';";
         if (text.split(placeholder).length !== 2) throw Error('配置模板已变更，停止生成。');

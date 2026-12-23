@@ -154,6 +154,7 @@ class LibraryView extends FrameLayout {
         for(Slot slot:posters)if(slot!=null&&slot.driveShown)driveCount++;
         return "section="+section+" zone="+zone+" cursor="+cursor+" count="+row.size()
             +" detail="+(detail!=null)+" epCursor="+epCursor+" panel="+panel
+            +" episodeCount="+(episodes==null?0:episodes.size())
             +" shelfX="+Math.round(position(POSTERS))+" gridY="+Math.round(position(EPISODES))
             +" searchY="+Math.round(position(RESULTS))+" calendarY="+Math.round(position(DATES))
             +" driveCards="+driveCount+" driveHero="+(hero!=null&&hero.driveShown)
@@ -221,6 +222,16 @@ class LibraryView extends FrameLayout {
         for(Library.Show s:all){History.Entry h=history.get(s);if(h!=null)played.put(s.path,h);}
         if(detail!=null)preferred();
         refill(keep);
+    }
+    // Refresh the shelf without cancelling a pending quick-play or moving
+    // the user's episode grid cursor while the network read was in flight.
+    void progressChanged(){
+        if(detail==null&&!quickPlay){update();return;}
+        played.clear();episodeMarks.clear();
+        for(Library.Show s:all){History.Entry h=history.get(s);if(h!=null)played.put(s.path,h);}
+        if(detail!=null&&zone==PRIMARY)preferred();
+        if(isPhone())onLibraryChanged();
+        invalidate();
     }
     private void rememberShelf(Library.Show s){
         if(s!=null&&detail==null&&zone!=NAV){shelfPath=s.path;shelfSection=section;shelfIndex=cursor;}
@@ -332,6 +343,8 @@ class LibraryView extends FrameLayout {
         if(show==null||list==null||list.isEmpty()){quickPlay=false;return;}
         panel=0;indexed.remove(show.path);history.acknowledge(show);
         detail=show;episodes=list;episodeMarks.clear();
+        History.Entry incoming=history.get(show);
+        if(incoming==null)played.remove(show.path);else played.put(show.path,incoming);
         boolean choose=zone==CHOOSE;
         boolean found=preferred();
         if(choose)zone=GRID;

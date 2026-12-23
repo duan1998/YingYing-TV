@@ -19,3 +19,9 @@
 ```sh
 node --test plugins/baidu-netdisk/test.cjs plugins/film-finder/test.cjs
 ```
+
+## 字幕和分集跳点
+
+莹莹卫视 0.7.1 负责规划，百度网盘 1.8.3 负责抽样与回读。转存单个视频后核对 `subtitle_check` 和 `skip_check`，批量任务可用 `probe_subtitles` 复验。画面中文识别无法断定英文字幕或全部字幕轨是否存在。
+
+把同一作品目录的文件名和字符串文件编号交给 `plan_segments`。先按 `samples` 抽取首、中、末三集，分别判断片头和片尾。仅在同版、三集有独立证据且边界相差不超过一秒时，按 `season_pattern` 复用一致的部分。片尾按距结束的时间计算。长剧遇到换片头或结果冲突时分段重测。仅在授权后写入作品目录下的 `YYTV-首尾`，保留原视频及字幕。

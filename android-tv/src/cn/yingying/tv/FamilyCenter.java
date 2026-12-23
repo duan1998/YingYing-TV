@@ -29,6 +29,7 @@ final class FamilyCenter {
     private static final ExecutorService IO=Executors.newSingleThreadExecutor(r->new Thread(r,"yy-family"));
     private final MainActivity owner;
     private final FamilyCloud cloud;
+    final FamilyWatch watch;
     private final SharedPreferences seen;
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final Runnable heartbeat=this::tick,prompt=this::present;
@@ -43,6 +44,7 @@ final class FamilyCenter {
     FamilyCenter(MainActivity activity){
         owner=activity;
         cloud=new FamilyCloud(owner);
+        watch=new FamilyWatch(cloud,owner.history);
         seen=owner.getSharedPreferences("yy_family_seen_v1",Context.MODE_PRIVATE);
         PackageInfo p=null;
         try{p=owner.getPackageManager().getPackageInfo(owner.getPackageName(),0);}catch(Exception ignored){}
@@ -112,6 +114,7 @@ final class FamilyCenter {
                 working="";
                 schedule(refreshReports?500:PERIOD);
                 refreshReports=false;
+                if(owner.inLibrary()&&watch.select())owner.refreshWatch(true);
                 if(!device.isEmpty()&&!same(device)){
                     state=null;
                     boolean visible=sheet!=null||owner.familyReady();
@@ -138,11 +141,12 @@ final class FamilyCenter {
         if(!working.isEmpty()&&!CHECKING.equals(working)){toast(working);return;}
         if(cloud.binding().isEmpty()){
             open(new TvSheet(owner,label())
-                .setMessage("请让家人在电脑上生成 8 位成员码。每个码限一台设备，10 分钟内有效。"
-                    +"\n\n加入后，家庭管理员能看到成员名、最近在线时间和应用版本。观看进度各自保存在本机，家庭服务不会收到百度账号或登录凭据。"
+                .setMessage("请在电脑生成 8 位配对码，10 分钟内有效。普通成员码限一台设备，进度仅保存在本机。"
+                    +"\n\n用同一亲情码加入的设备共享观看进度。仅同步作品和视频的哈希标识、播放位置与时长，原有本机历史不会上传。"
+                    +"\n\n管理员可查看成员名、在线时间和版本。家庭服务不会收到百度账号或登录凭据。"
                     +"\n\n自动故障报告默认关闭。发送单次诊断、刷新片库和安装更新都需要你确认。")
                 .action(BUTTON_NEGATIVE,"返回",null)
-                .action(BUTTON_POSITIVE,"输入成员码",(d,w)->enterCode()));
+                .action(BUTTON_POSITIVE,"输入配对码",(d,w)->enterCode()));
             return;
         }
         final String device=cloud.binding();
@@ -165,9 +169,9 @@ final class FamilyCenter {
         digits.setInputType(InputType.TYPE_CLASS_NUMBER);
         digits.setFilters(new InputFilter[]{new InputFilter.LengthFilter(8)});
         digits.setSaveEnabled(false);
-        digits.setHint("8 位数字成员码");
+        digits.setHint("8 位数字配对码");
         digits.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI|EditorInfo.IME_FLAG_NO_FULLSCREEN);
-        TvSheet d=new TvSheet(owner,"加入家庭").setMessage("输入家人给你的成员码\n").numberField(digits)
+        TvSheet d=new TvSheet(owner,"加入家庭").setMessage("输入普通成员码或亲情码\n").numberField(digits)
             .action(BUTTON_NEGATIVE,"取消",null).action(BUTTON_POSITIVE,"确认加入",null);
         Button join=d.getButton(BUTTON_POSITIVE);
         join.setId(View.generateViewId());digits.setNextFocusDownId(join.getId());
@@ -185,7 +189,7 @@ final class FamilyCenter {
                     digits.requestFocus();return;
                 }
                 if(d.isShowing())d.dismiss();
-                toast("已加入家庭    "+cloud.member());
+                toast("已加入家庭    "+cloud.member()+(cloud.watchScope().isEmpty()?"":"    ·    已开启跨端续播"));
                 check();
             });
         });
@@ -224,13 +228,15 @@ final class FamilyCenter {
     private void confirmUnlink(String device){
         open(new TvSheet(owner,"解除本机关联？")
             .setMessage("本机将停止向家庭管理员发送在线状态和版本，也不再接收家庭通知、更新和协助请求。"
-                +"\n\n本机待发的故障次数将清空。百度网盘登录和本机观看记录都会保留。下次加入需要新成员码。")
+                +"\n\n停止共享观看进度，恢复原本机记录。待发故障次数将清空，百度网盘登录会保留。下次加入需要新的配对码。")
             .action(BUTTON_NEGATIVE,"取消",null)
             .action(BUTTON_POSITIVE,"解除关联",(d,w)->{
                 if(!same(device))return;
                 cycle++;working="";state=null;bound="";
                 ui.removeCallbacksAndMessages(null);
-                cloud.unlink();toast("已解除本机关联");
+                cloud.unlink();
+                if(watch.select())owner.refreshWatch(true);
+                toast("已解除本机关联");
             }));
     }
 
@@ -282,7 +288,8 @@ final class FamilyCenter {
         }
         String reports=FamilyFaults.enabled(cloud.binding())?"已开启":"已关闭";
         if(!pending&&state!=null&&!Boolean.TRUE.equals(state.opt("supportsFaults")))reports+=" · 家庭服务暂不支持";
-        menu.setMessage(text+"\n自动故障报告    "+reports+"\n\n家庭管理员可查看成员名、最近在线时间和版本。观看进度仅保存在本机。");
+        menu.setMessage(text+"\n自动故障报告    "+reports+"\n观看进度    "+
+            (cloud.watchScope().isEmpty()?"仅本机保存":"同一亲情码的设备共享")+"\n\n家庭管理员可查看成员名、最近在线时间和版本。");
         Button update=menu.getButton(BUTTON_POSITIVE);
         update.setText(!pending&&next!=null?"查看新版":"检查更新");
         update.setEnabled(!pending);

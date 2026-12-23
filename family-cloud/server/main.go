@@ -53,6 +53,7 @@ type request struct {
 type device struct {
 	ID       int64        `json:"id"`
 	Member   string       `json:"member"`
+	Profile  int64        `json:"profile"` // zero on ordinary pairings, including older state files
 	Version  int          `json:"version"`
 	Seen     int64        `json:"seen"`
 	Request  *request     `json:"request"`
@@ -76,12 +77,17 @@ type state struct {
 	Devices   map[string]*device // key = SHA256 of a randomly issued bearer, never serialized to clients
 	Notice    *notice
 	LastBatch string
+
 	// Private idempotency data is never part of a device or any API response.
 	FaultReceipts map[int64][]faultReceipt `json:",omitempty"`
+	Watch         map[int64][]watchItem    `json:",omitempty"` // never part of the admin device list
 }
 type invite struct {
-	member string
-	until  int64
+	member  string
+	until   int64
+	kin     bool
+	profile int64 // allocated on the first successful redemption, or taken from an existing device
+	uses    int
 }
 type server struct {
 	mu               sync.Mutex
@@ -126,6 +132,9 @@ func load(path, dir, owner string) (*server, error) {
 		if d.Faults == nil {
 			d.Faults = []faultBatch{}
 		}
+	}
+	if !s.db.validWatch() {
+		return nil, errors.New("invalid watch state")
 	}
 	return s, nil
 }
@@ -226,6 +235,9 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if ip == "127.0.0.1" && r.TLS == nil && net.ParseIP(r.Header.Get("X-Real-IP")) != nil {
+		ip = r.Header.Get("X-Real-IP")
+	}
 	var body []byte
 	if r.Method == "POST" {
 		if strings.TrimSpace(strings.Split(strings.ToLower(r.Header.Get("Content-Type")), ";")[0]) != "application/json" {
@@ -233,7 +245,8 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var e error
-		body, e = io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+		limit := int64(4096)
+		body, e = io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 		if e != nil {
 			fail(w, 413)
 			return
@@ -274,7 +287,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for k, t := range s.invites {
-		if t.until <= now {
+		if t.until <= now || t.until > now+inviteTTL {
 			delete(s.invites, k)
 		}
 	}
@@ -305,19 +318,38 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	before, _ := json.Marshal(s.db)
 	output := obj{"ok": true}
 	persist := true
+	// Invitations only live in memory. Apply changes to them after the
+	// corresponding device has been durably enrolled or revoked.
+	var afterCommit func()
 	switch path {
 	case "/admin/state":
 		devices := make([]*device, 0, len(s.db.Devices))
 		for _, d := range s.db.Devices {
 			devices = append(devices, d)
 		}
-		output = obj{"devices": devices, "notice": s.db.Notice, "release": s.release(), "supportsFaults": true}
+		output = obj{"devices": devices, "notice": s.db.Notice, "release": s.release(), "supportsFaults": true, "supportsWatch": true}
 		persist = false
 	case "/admin/invite":
-		var a struct{ Member string }
-		if !parse(body, &a) || !validText(a.Member, 12) {
+		var member string
+		var kin bool
+		var reuse *int64
+		if !exactObject(body, obj{"member": &member, "kin": &kin, "reuse": &reuse}) ||
+			!validText(member, 12) || (reuse != nil && (!kin || *reuse < 1)) {
 			fail(w, 400)
 			return
+		}
+		next := invite{member: strings.TrimSpace(member), until: now + inviteTTL, kin: kin}
+		if reuse != nil {
+			for _, d := range s.db.Devices {
+				if d.ID == *reuse {
+					next.profile = d.Profile
+					break
+				}
+			}
+			if next.profile == 0 || s.db.profileSize(next.profile) >= kinLimit {
+				fail(w, 409)
+				return
+			}
 		}
 		if len(s.db.Devices) >= 24 || len(s.invites) >= 16 {
 			fail(w, 409)
@@ -336,12 +368,12 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		for k, inv := range s.invites {
-			if inv.member == a.Member {
+			if inv.member == next.member || (next.profile != 0 && inv.profile == next.profile) {
 				delete(s.invites, k)
 			}
 		}
-		s.invites[code] = invite{strings.TrimSpace(a.Member), now + 600}
-		output = obj{"code": code, "expires": now + 600}
+		s.invites[code] = next
+		output = obj{"code": code, "expires": next.until}
 		persist = false
 	case "/admin/request", "/admin/revoke":
 		var a struct {
@@ -368,6 +400,10 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if path == "/admin/revoke" {
 			delete(s.db.FaultReceipts, target.ID)
 			delete(s.db.Devices, k)
+			if profile := target.Profile; profile > 0 && s.db.profileSize(profile) == 0 {
+				delete(s.db.Watch, profile)
+				afterCommit = func() { s.closeProfileInvites(profile) }
+			}
 		} else {
 			if a.Action != "diagnose" && a.Action != "refresh" {
 				fail(w, 400)
@@ -405,36 +441,66 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 429)
 			return
 		}
-		var a struct {
-			Code    string
-			Version int
-		}
-		if !parse(body, &a) || !digits.MatchString(a.Code) || a.Version < 1 || a.Version > 1000000 {
+		var code string
+		var version int
+		var watch *bool
+		var kinOnly bool
+		if !exactObject(body, obj{"code": &code, "version": &version, "watch": &watch, "kinOnly": &kinOnly}) ||
+			!digits.MatchString(code) || version < 1 || version > 1000000 {
 			fail(w, 400)
 			return
 		}
-		inv, ok := s.invites[a.Code]
-		if !ok {
+		inv, ok := s.invites[code]
+		// 1.0.25 must pair before it can receive the watch-aware upgrade.
+		canWatch := (watch != nil && *watch) || (watch == nil && version == 35)
+		if !ok || (inv.kin && !canWatch) || (!inv.kin && kinOnly) {
 			fail(w, 403)
 			return
+		}
+		if inv.profile > 0 {
+			size := s.db.profileSize(inv.profile)
+			if size == 0 || size >= kinLimit {
+				fail(w, 403)
+				return
+			}
 		}
 		if len(s.db.Devices) >= 24 {
 			fail(w, 409)
 			return
 		}
-		delete(s.invites, a.Code)
 		raw := make([]byte, 32)
 		if _, e := rand.Read(raw); e != nil {
 			fail(w, 500)
 			return
 		}
 		tok := base64.RawURLEncoding.EncodeToString(raw)
-		d := &device{ID: s.next(), Member: inv.member, Version: a.Version, Seen: now, Faults: []faultBatch{}}
+		d := &device{ID: s.next(), Member: inv.member, Version: version, Seen: now, Faults: []faultBatch{}}
+		if inv.kin {
+			if inv.profile == 0 {
+				inv.profile = d.ID
+			}
+			d.Profile = inv.profile
+			inv.uses++
+		}
 		s.db.Devices[hash(tok)] = d
-		output = obj{"token": tok, "member": inv.member}
+		afterCommit = func() {
+			if inv.kin && inv.uses < kinLimit && s.db.profileSize(inv.profile) < kinLimit {
+				s.invites[code] = inv
+			} else {
+				delete(s.invites, code)
+			}
+		}
+		output = obj{"token": tok, "member": inv.member, "profile": d.Profile}
 	case "/v1/poll":
 		var status int
-		output, persist, status = s.poll(dev, body, now)
+		output, persist, status = s.watchPoll(dev, body, now)
+		if status == 0 {
+			output, persist, status = s.poll(dev, body, now)
+			if status == http.StatusOK {
+				output["supportsWatch"] = true
+				output["profile"] = dev.Profile
+			}
+		}
 		if status != http.StatusOK {
 			fail(w, status)
 			return
@@ -475,6 +541,9 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, 500)
 			return
 		}
+	}
+	if afterCommit != nil {
+		afterCommit()
 	}
 	// Detach the response before releasing the lock. Never serialize the token index.
 	data, _ := json.Marshal(output)

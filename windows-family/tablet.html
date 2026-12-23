@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>莹莹卫视</title>
+  <link rel="stylesheet" href="/tablet.css">
+  <script src="/tablet.js" defer></script>
+</head>
+<body>
+  <div id="app">
+    <aside class="side">
+      <div class="brand">
+        <svg viewBox="0 0 20 24" aria-hidden="true"><path fill="currentColor" d="M0 0 19.2 12 0 24v-7l8-5-8-5Z"/></svg>
+        莹莹卫视
+      </div>
+      <nav id="nav" aria-label="片库与设置">
+        <button data-nav="home" class="active">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m1 11 11-9 11 9M4 9v12h6v-6h4v6h6V9"/></svg>首页
+        </button>
+        <button data-nav="history">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 3"/></svg>历史
+        </button>
+        <button data-nav="track">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h14v20l-7-5-7 5Z"/></svg>追剧
+        </button>
+        <button data-nav="mood">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 12 7-3 3-7 3 7 7 3-7 3-3 7-3-7Z"/></svg>推荐
+        </button>
+        <button data-nav="drama">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="14" rx="3"/><path d="m7 1 5 5 5-5"/><path d="m10 10 5 3-5 3Z" fill="currentColor" stroke="none"/></svg>剧集
+        </button>
+        <button data-nav="movie">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="16" rx="2"/><path d="M2 11h20M7 5l3 6m4-6 3 6"/></svg>电影
+        </button>
+        <button data-nav="anime">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2 12 7-3 3-7 3 7 7 3-7 3-3 7-3-7ZM20 1v5m-2.5-2.5h5"/></svg>动漫
+        </button>
+        <button data-nav="all">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></svg>全部
+        </button>
+        <button data-nav="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 7 7"/></svg>搜索
+        </button>
+        <button data-nav="refresh">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 17.2A9 9 0 1 1 20 8M20 2v6h-6"/></svg>刷新
+        </button>
+        <button data-nav="settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6h3m6 0h11M2 18h11m6 0h3"/><circle cx="8" cy="6" r="3"/><circle cx="16" cy="18" r="3"/></svg>设置
+        </button>
+        <button data-nav="family">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.8"/><path d="M1.7 20a7.3 6.1 0 0 1 14.6 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18.6 14.5c2.3.9 3.7 2.8 3.7 5.5"/></svg>家庭管理
+        </button>
+        <button data-nav="account">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="4.5"/><path d="M3 21.5a9 7.5 0 0 1 18 0"/></svg>账号
+        </button>
+      </nav>
+      <button id="back" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 3-9 9 9 9"/></svg>返回
+      </button>
+    </aside>
+    <main>
+      <section id="hero" aria-label="影片详情">
+        <div class="art"><img id="backdrop" alt="" draggable="false" hidden></div>
+        <div class="eyebrow"><span id="kind"></span><span id="source"></span></div>
+        <div class="headline">
+          <img id="logo" alt="" draggable="false" hidden>
+          <h1 id="title"></h1>
+        </div>
+        <div class="facts"><span id="rating"></span><span id="meta"></span></div>
+        <p id="summary"></p>
+        <div class="actions">
+          <button id="play"><svg viewBox="0 0 14 17" aria-hidden="true"><path fill="currentColor" d="M0 0 14 8.5 0 17Z"/></svg><span id="playText"></span></button>
+          <button id="choose">选集</button>
+          <button id="manage" hidden>追剧与资料</button>
+        </div>
+      </section>
+      <button id="accountChip"><span id="cloudLabel">百度网盘</span><time id="clock"></time></button>
+      <header class="shelfHead"><h2 id="shelfTitle"></h2><span id="count"></span></header>
+      <div id="rail" aria-label="影片"></div>
+      <div id="episodes" aria-label="选集" hidden></div>
+      <div id="empty" role="status" hidden></div>
+      <footer class="footer"><span id="hint"></span><span id="hintRight"></span></footer>
+    </main>
+  </div>
+  <div id="overlay" hidden>
+    <section id="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
+      <header><h2 id="panelTitle"></h2>
+        <button id="closePanel" aria-label="关闭" title="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M19 5 5 19"/></svg>
+        </button>
+      </header>
+      <div id="panelBody"></div>
+    </section>
+  </div>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

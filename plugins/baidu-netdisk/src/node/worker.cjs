@@ -4,13 +4,16 @@ const https = require('node:https');
 const { randomInt, createHash } = require('node:crypto');
 const readline = require('node:readline');
 const { URL } = require('node:url');
+const subtitles = require('./subtitle-source.cjs');
+const episodeScan = require('./episode-scan.cjs');
+const ocr = require('./subtitle-ocr.cjs');
 
 // Configure only authorized public application identifiers before packing.
 // User-specific credentials belong in the Cindy secret bindings.
 const APP_ID = '';
 const CHANNEL = '';
 
-const USER_AGENT = 'YingYingTV-Netdisk/1.5.2';
+const USER_AGENT = 'YingYingTV-Netdisk/1.8.3';
 const DEFAULT_TARGET_DIR = '/莹莹卫视';
 const REQUEST_TIMEOUT_MS = 25000;
 
@@ -191,7 +194,10 @@ function httpsRequest(urlStr, options = {}) {
 
 function safeJsonParse(text) {
   try {
-    return JSON.parse(text);
+    return JSON.parse(text,(key,value,ctx)=>{
+      if(key==='fs_id' && typeof value==='number' && !Number.isSafeInteger(value)) return ctx?.source || '';
+      return value;
+    });
   } catch {
     return null;
   }
@@ -470,7 +476,7 @@ async function handleInspectShare(request) {
   };
 }
 
-async function ensurePanDir(targetDir, bdstoken, cookieHeader) {
+async function ensurePanDir(targetDir, bdstoken, cookieHeader, leafOnly=false) {
   const cleanDir = normalizePanPath(targetDir, DEFAULT_TARGET_DIR);
   if (cleanDir === '/') return cleanDir;
 
@@ -478,6 +484,7 @@ async function ensurePanDir(targetDir, bdstoken, cookieHeader) {
   let current = '';
   for (const seg of segments) {
     current += '/' + seg;
+    if (leafOnly && current !== cleanDir) continue;
     const createUrl = `https://pan.baidu.com/api/create?a=commit&channel=${CHANNEL}&web=1&app_id=${APP_ID}&clienttype=0&bdstoken=${encodeURIComponent(
       bdstoken
     )}`;
@@ -507,7 +514,116 @@ async function ensurePanDir(targetDir, bdstoken, cookieHeader) {
   return cleanDir;
 }
 
+const subtitleHeaders = cookie => ({cookie,ua:USER_AGENT,agent:directAgent});
+async function subtitleList(dir,cookie) {
+  return (await yyList(dir,cookie,true)).map(mapShareItem);
+}
+const episodeJobs=new Set();
+// Separate from metadata, account, OCR and upload traffic. Each of three
+// simultaneous previews reads at most four pieces. Use ordinary HTTPS.
+const episodeAgent=new https.Agent({keepAlive:true,maxSockets:12,maxFreeSockets:4});
+async function handleEpisodeProbe(request,automatic=null){
+  const p=automatic?.params||request.params||{};
+  const deadline=automatic?.deadline||Date.now()+89500;
+  if(p.readback!==undefined&&(typeof p.readback!=='boolean'||automatic))throw Error('invalid_readback');
+  episodeScan.input(p,!!automatic);
+  const account=automatic?.account||getAuthCookies(request);
+  const cookie=buildCookieHeader(account);
+  const session=automatic?.session||await fetchTemplateSession(account,true);
+  if(!subtitles.validID(String(session.uk))||(p.publish&&p.expected_uk!==String(session.uk)))
+    throw Error('当前网盘账号与目标不符，未执行。');
+  const lock=String(session.uk)+'/'+p.dir.normalize('NFKC').toLowerCase();
+  if(episodeJobs.has(lock))throw Error('本作品正在比对片头片尾，请勿重复发起。');
+  episodeJobs.add(lock);
+  try{
+    const list=dir=>subtitleList(dir,cookie);
+    const folder=p.dir+'/'+episodeScan.folder;
+    if(p.readback){
+      const reader=require('./marker-readback.cjs');
+      const result=await reader.verify(p,{list,owner:String(session.uk),
+        headers:{ua:USER_AGENT,cookie:buildCookieHeader({BDUSS:account.BDUSS})}},deadline);
+      const current=await fetchTemplateSession(account,true);
+      if(String(current.uk)!==p.expected_uk)throw Error('different_account');
+      return result;
+    }
+    let contents;
+    const io={list,owner:String(session.uk),headers:{...subtitleHeaders(cookie),agent:episodeAgent,episode:true},
+      async prepare(path,latest){
+        if(!p.publish||path!==folder)throw Error('invalid_path');
+        const current=await fetchTemplateSession(account,true);
+        if(String(current.uk)!==p.expected_uk)throw Error('different_account');
+        const existing=latest.find(x=>x.filename.toLowerCase()===episodeScan.folder.toLowerCase());
+        if(existing&&(!existing.isdir||existing.path!==path))throw Error('folder_conflict');
+        if(!existing)await ensurePanDir(path,current.bdstoken,cookie,true);
+      },
+      async put(doc,until){
+        if(!contents)contents=await list(folder);
+        const entry=episodeScan.remaining(doc,contents);
+        if(!entry)return 'already_present';
+        const {filename,bytes}=entry;
+        if(!p.publish||!/^v1-[a-f0-9]{24}-[123]\.json$/.test(filename)||bytes.length>512||
+            Date.now()+2000>until)throw Error('invalid_marker');
+        const path=folder+'/'+filename,key=path.toLowerCase();
+        if(uploading.has(key))throw Error('duplicate_request');
+        uploading.add(key);
+        try{
+          const uploaded=await sendUpload(path,bytes,account,Math.min(13500,until-Date.now()+2400));
+          if(uploaded.path!==path||Number(uploaded.size)!==bytes.length||!uploaded.fs_id)
+            throw Error('unconfirmed');
+          const fresh=await yyList(folder,cookie,true);
+          const found=fresh.find(f=>f.path===path);
+          if(!found||Number(found.isdir)!==0||Number(found.size)!==bytes.length||
+              found.fs_id!==String(uploaded.fs_id)||(found.md5&&uploaded.md5&&
+              String(found.md5).toLowerCase()!==String(uploaded.md5).toLowerCase()))throw Error('readback');
+          // This exact readback is the immediately following duplicate check.
+          contents=fresh.map(mapShareItem);
+          return 'verified';
+        }finally{uploading.delete(key);}
+      }};
+    return await episodeScan.scan(p,io,deadline,!!automatic);
+  }catch{throw Error('片头片尾比对未完成。请核对当前目录和视频 ID，无需再次转存。');}
+  finally{episodeJobs.delete(lock);}
+}
+async function handleSubtitleProbe(request) {
+  const {dir,fs_ids}=request.params||{};
+  if(!subtitles.validFolder(dir)||!Array.isArray(fs_ids)||fs_ids.length<1||fs_ids.length>12||
+      new Set(fs_ids).size!==fs_ids.length||!fs_ids.every(subtitles.validID)) {
+    throw Error('只读抽检需提供莹莹卫视作品目录和 1 至 12 个不同的视频 ID。');
+  }
+  const cookie=buildCookieHeader(getAuthCookies(request));
+  const deadline=Date.now()+82000;
+  const videos=await subtitleList(dir,cookie).catch(()=>null);
+  if(!videos)throw Error('作品目录读取不完整，未抽检。');
+  const chosen=fs_ids.map(id=>videos.find(f=>f.fs_id===id));
+  if(!chosen.every(f=>subtitles.safeVideo(f,dir)))throw Error('目录下没有精确匹配的视频，未抽检。');
+  const result={dir,items:[],pending:[]};
+  for(const item of chosen) {
+    if(Date.now()+6000>deadline){result.pending.push(item.fs_id);continue;}
+    result.items.push(await subtitles.probeOne(item,subtitleHeaders(cookie),Math.min(deadline,Date.now()+39000)));
+  }
+  return result;
+}
+// This method has no secret bindings or network access. It shares the same
+// evidence rules with post-save checks, even for a short public preview.
+const stagedSamples=new Map();
+async function readShareSample(request,final) {
+  const p=request.params||{};
+  try{
+    if(!final)return consumeUpload(p,false,stagedSamples);
+    const buf=consumeUpload(p,true,stagedSamples);
+    if(buf.length>7000000)throw Error();
+    const packet=JSON.parse(buf.toString('utf8'));
+    if(packet.fs_id!==p.fs_id||packet.name!==p.name)throw Error();
+    return await ocr.recognize(packet,'share_preview');
+  }catch(e){
+    if(['ocr_unavailable','windows_required','language_unavailable','time_budget'].includes(e.publicCode)){
+      throw Error('无法完成本机中文 OCR，未确认字幕。');
+    }
+    throw Error('预览取样包无效、标识不符或读取中断，未确认字幕。');
+  }
+}
 async function handleTransferShare(request) {
+  const started=Date.now();
   const params = request.params || {};
   const cookieObj = getAuthCookies(request);
   const shareInfo = parseShareInput(params.url, params.pwd);
@@ -575,6 +691,9 @@ async function handleTransferShare(request) {
   const finalTargetDir = subfolder ? normalizePanPath(`${baseTargetDir}/${subfolder}`) : baseTargetDir;
 
   await ensurePanDir(finalTargetDir, session.bdstoken, buildCookieHeader(cookieObj));
+  const ownCookie=buildCookieHeader(cookieObj);
+  const read=dir=>subtitleList(dir,ownCookie);
+  const scope=await subtitles.beforeSave(finalTargetDir,(shareData.list||[]).map(mapShareItem),fsIds,read);
 
   const ondup = ['newcopy', 'overwrite', 'skip'].includes(params.ondup) ? params.ondup : 'newcopy';
   const transferQuery = new URLSearchParams({
@@ -623,7 +742,7 @@ async function handleTransferShare(request) {
       }))
     : [];
 
-  return {
+  const receipt = {
     transferred: true,
     partial_duplicate: errno === 12,
     target_dir: finalTargetDir,
@@ -639,6 +758,25 @@ async function handleTransferShare(request) {
         ? `目标目录 ${finalTargetDir} 中部分或全部文件已存在，其余文件已完成转存`
         : `已成功转存 ${fsIds.length} 项到 ${finalTargetDir}`,
   };
+  // A saved transfer must never be reissued on a classifier error. Collect
+  // only new files with exact readback, on a separate bounded time budget.
+  if(scope) {
+    try{
+      receipt.subtitle_check=await subtitles.afterSave(scope,transferredList,read,
+        (item,deadline)=>subtitles.probeOne(item,subtitleHeaders(ownCookie),Math.min(deadline,Date.now()+39000)),started+85000);
+    }catch{receipt.subtitle_check={dir:finalTargetDir,items:[],pending:[],reason:'readback_unavailable',unmatched:scope.selected.map(x=>x.filename)};}
+    const ids=[...new Set([...receipt.subtitle_check.items.map(x=>x.fs_id),...receipt.subtitle_check.pending])];
+    if(ids.length){
+      const pending=reason=>({dir:finalTargetDir,items:[],pending:ids,reason});
+      if(params.defer_segments===true)receipt.skip_check=pending('season_batch');
+      else if(Date.now()+8500>started+89000)receipt.skip_check=pending('time_budget');
+      else try{
+        receipt.skip_check=await handleEpisodeProbe(null,{account:cookieObj,session,deadline:started+89000,
+          params:{dir:finalTargetDir,fs_ids:ids,publish:true,expected_uk:String(session.uk),neighbors:true}});
+      }catch{receipt.skip_check=pending('verify_directory_before_retry');}
+    }
+  }
+  return receipt;
 }
 
 async function handleListFiles(request, page = 1) {
@@ -687,9 +825,15 @@ async function handleListFiles(request, page = 1) {
   const items = (Array.isArray(data.list) ? data.list : []).map((item) => {
     const isdir = Number(item.isdir) === 1;
     const size = Number(item.size || 0);
+    // Expose a storage checksum only for this application's tiny timing
+    // sidecars, so an interrupted upload can be reconciled without editing it.
+    const marker = !isdir && dir.startsWith('/莹莹卫视/') && dir.endsWith('/YYTV-首尾') &&
+      /^v1-[a-f0-9]{24}-[123]\.json$/.test(item.server_filename||'') &&
+      item.path===dir+'/'+item.server_filename && size>=50 && size<=512 && /^[a-f0-9]{32}$/i.test(item.md5||'');
     return {
       fs_id: String(item.fs_id),
       filename: String(item.server_filename || ''),
+      ...(marker ? {marker_md5:item.md5.toLowerCase()} : {}),
       path: String(item.path || ''),
       isdir,
       size,
@@ -933,7 +1077,7 @@ async function handleMoveFiles(request) {
 const MAX_UPLOAD = 16 * 1024 * 1024;
 const staged = new Map();
 const uploading = new Set();
-function consumeUpload(p, final) {
+function consumeUpload(p, final, stagedQueue=staged) {
   const { id, pos, data } = p;
   if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id) ||
       !Number.isSafeInteger(pos) || pos < 0 || typeof data !== 'string' ||
@@ -941,22 +1085,22 @@ function consumeUpload(p, final) {
       !/^[A-Za-z0-9+/]+={0,2}$/.test(data) || (!final && data.includes('='))) {
     throw new Error('无效的文件分段');
   }
-  let parts = staged.get(id);
+  let parts = stagedQueue.get(id);
   if (!parts) {
     if (pos !== 0 || staged.size >= 4) throw new Error('上传队列已满或分段已失效');
     parts = { offset:0, blocks:[] };
   }
   clearTimeout(parts.timer);
-  staged.delete(id);
+  stagedQueue.delete(id);
   if (parts.offset !== pos || pos + data.length > Math.ceil(MAX_UPLOAD / 3) * 4) {
     throw new Error('文件分段顺序或大小错误');
   }
   parts.blocks.push(Buffer.from(data, 'base64'));
   parts.offset += data.length;
   if (!final) {
-    parts.timer = setTimeout(() => staged.delete(id), 60000);
+    parts.timer = setTimeout(() => stagedQueue.delete(id), 60000);
     parts.timer.unref();
-    staged.set(id, parts);
+    stagedQueue.set(id, parts);
     return { buffered:true };
   }
   const body = Buffer.concat(parts.blocks);
@@ -1084,7 +1228,7 @@ async function yyPage(dir, cookie, page) {
   return data;
 }
 
-async function yyList(dir, cookie) {
+async function yyList(dir, cookie, allowEmpty=false) {
   const names = new Set(), ids = new Set(), rows = [];
   let total, promised = false;
   // Without a declared total a full page requires a following page. Never
@@ -1118,7 +1262,7 @@ async function yyList(dir, cookie) {
     if (rows.length > YY_MAX || (total !== undefined && (rows.length > total ||
         (more !== undefined && more !== (rows.length < total))))) throw Error('count mismatch');
     if (data.list.length < YY_PAGE || more === false || total === rows.length) {
-      if (!rows.length || more || (total !== undefined && rows.length !== total)) throw Error('incomplete');
+      if ((!rows.length && !allowEmpty) || more || (total !== undefined && rows.length !== total)) throw Error('incomplete');
       return rows.sort((a,b)=>a.server_filename < b.server_filename ? -1 : a.server_filename > b.server_filename ? 1 : 0);
     }
     promised = more || total !== undefined;
@@ -1341,6 +1485,14 @@ async function handleCancelYYTVShare(request) {
 
 async function dispatch(request) {
   switch (request.method) {
+    case 'pan/probe_segments':
+      return await handleEpisodeProbe(request);
+    case 'pan/probe_subtitles':
+      return await handleSubtitleProbe(request);
+    case 'pan/preview_chunk':
+      return await readShareSample(request,false);
+    case 'pan/preview_subtitles':
+      return await readShareSample(request,true);
     case 'pan/cancel_yytv_share':
       return await handleCancelYYTVShare(request);
     case 'pan/create_yytv_share':

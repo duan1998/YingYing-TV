@@ -4,9 +4,9 @@
   "id": "baidu-netdisk",
   "name": "Baidu Netdisk",
   "description": "Inspect shares, save and organize files, upload local files to Baidu Netdisk, and check account storage.",
-  "whenToUse": "Inspect or save Baidu Netdisk shares, create a private share for one 莹莹卫视 title, upload files from the current workspace such as posters and backdrops, manage cloud files, or check sign-in and quota.",
-  "version": "1.5.2",
-  "releaseNotes": "支持精确核对并取消莹莹卫视单个作品文件夹的指定分享。默认只核对，实际取消后重新核验，不改动网盘文件。",
+  "whenToUse": "Inspect or save Baidu Netdisk shares, create a private share for one 莹莹卫视 title, upload files from the current workspace such as posters and backdrops, manage cloud files, or check sign-in and quota. Includes local subtitle checks for 莹莹卫视. Includes episode intro and credit timecodes.",
+  "version": "1.8.3",
+  "releaseNotes": "网盘预览变慢时，减少同时读取的分段并分小段解码。留出时间保存已核验的音画特征，降低重试流量。已有两集参考时可以提前结束取样，仍逐集核对。",
   "entry": "main.js",
   "launch": "on-demand",
   "command": "baidupan",
@@ -64,7 +64,7 @@
             "minLength": 1,
             "maxLength": 80,
             "title": "Title folder",
-            "description": "Exact folder name including the year when present, e.g. 示例作品 (2000). No paths, links, IDs or categories."
+            "description": "Exact folder name including the year when present, e.g. 示例剧 (2025). No paths, links, IDs or categories."
           },
           "period": {
             "type": "integer",
@@ -114,7 +114,7 @@
           "url": {
             "type": "string",
             "title": "Share URL",
-            "description": "Baidu Netdisk share URL with optional extraction code."
+            "description": "Baidu Netdisk share URL (e.g. https://pan.baidu.com/s/1... or pan.baidu.com/share/init?surl=...). Can also include ?pwd=…."
           },
           "pwd": {
             "type": "string",
@@ -139,7 +139,7 @@
     },
     {
       "name": "transfer_share",
-      "description": "Save selected files or folders from a Baidu Netdisk share link into the user's Baidu Netdisk. Uses the default folder configured in plugin settings (e.g. /莹莹卫视) unless target_dir is provided, and can automatically create a named subfolder (such as the movie or series title). Only call this when the user explicitly asks to transfer or save files into their Baidu Netdisk.",
+      "description": "Save selected files or folders from a Baidu Netdisk share link into the user's Baidu Netdisk. Uses the default folder configured in plugin settings (e.g. /莹莹卫视) unless target_dir is provided, and can automatically create a named subfolder (such as the movie or series title). Only call this when the user explicitly asks to transfer or save files into their Baidu Netdisk. Newly saved individual videos under /莹莹卫视/ are checked for visible Chinese subtitles locally. See subtitle_check and follow up pending items with probe_subtitles. New episodes also receive verified intro and credit markers. See skip_check.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -174,7 +174,7 @@
           "subfolder": {
             "type": "string",
             "title": "Subfolder name",
-            "description": "Optional subfolder name created under target_dir (e.g. the movie or drama title such as Sample Movie or Sample Series)."
+            "description": "Optional subfolder name created under target_dir (e.g. the movie or drama title such as 示例剧 or 示例电影)."
           },
           "skip_promo_images": {
             "type": "boolean",
@@ -190,6 +190,11 @@
               "skip",
               "overwrite"
             ]
+          },
+          "defer_segments": {
+            "type": "boolean",
+            "title": "Batch by season",
+            "description": "Return the new IDs to the current task for a single coordinated three-episode check after this series delivery. Subtitle verification still runs."
           }
         },
         "required": [
@@ -252,7 +257,7 @@
                 "newname": {
                   "type": "string",
                   "title": "New name",
-                  "description": "New file or folder name without slashes (e.g. 示例作品 (2000))."
+                  "description": "New file or folder name without slashes (e.g. 示例剧 (2026))."
                 }
               },
               "required": [
@@ -289,7 +294,7 @@
     },
     {
       "name": "move_files",
-      "description": "Move one or more files or folders into a destination folder in Baidu Netdisk (auto-creates destination folder if missing). Ideal for archiving watched shows or moving redundant files into /Archive.",
+      "description": "Move one or more files or folders into a destination folder in Baidu Netdisk (auto-creates destination folder if missing). Ideal for archiving watched shows or moving redundant files into /_待清理.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -304,7 +309,7 @@
           "dest": {
             "type": "string",
             "title": "Destination folder",
-            "description": "Target directory path (e.g. /Archive or /莹莹卫视/已看完)."
+            "description": "Target directory path (e.g. /_待清理 or /莹莹卫视/已看完)."
           },
           "ondup": {
             "type": "string",
@@ -342,7 +347,7 @@
             "minLength": 1,
             "maxLength": 1000,
             "title": "Netdisk folder",
-            "description": "Existing absolute folder, e.g. /莹莹卫视/示例作品 (2000)."
+            "description": "Existing absolute folder, e.g. /莹莹卫视/示例剧 (2025)."
           },
           "filename": {
             "type": "string",
@@ -363,6 +368,171 @@
         "required": [
           "local_path",
           "target_dir"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "probe_segments",
+      "description": "Compare short head and tail previews of episodes in a single title folder by sound and image. Read-only by default. With approval publish only validated timecodes in YYTV-首尾, without renaming or replacing any file. Never returns media.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "maxLength": 900,
+            "title": "Title directory",
+            "description": "One exact title directory in /莹莹卫视/."
+          },
+          "fs_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,19}$"
+            },
+            "minItems": 1,
+            "maxItems": 8,
+            "title": "Video IDs",
+            "description": "One to eight verified destination file IDs."
+          },
+          "neighbors": {
+            "type": "boolean",
+            "title": "Reference episodes",
+            "description": "Include up to two matching season neighbors if necessary."
+          },
+          "preload_fs_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,19}$"
+            },
+            "minItems": 1,
+            "maxItems": 3,
+            "title": "Read ahead",
+            "description": "Read-only lookahead during publication. One to three other IDs of this season, at most eight total. No neighbor expansion."
+          },
+          "season_from": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,19}$"
+            },
+            "minItems": 3,
+            "maxItems": 3,
+            "title": "Three verified reference IDs",
+            "description": "Optional. Use only three reference IDs from a direct same-season call that returned season_pattern. Only stable ends may be inferred. Do not use across cuts or with conflicting evidence."
+          },
+          "season_mask": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3,
+            "title": "Stable sides",
+            "description": "Only restrict an existing season pattern. 1 intro, 2 credits, 3 both."
+          },
+          "season_only": {
+            "type": "boolean",
+            "title": "Pattern only",
+            "description": "Apply only confirmed patterns from full VOD durations. Otherwise compare unmatched sides directly."
+          },
+          "focus": {
+            "type": "string",
+            "enum": [
+              "intro",
+              "credits"
+            ],
+            "title": "Recheck one side",
+            "description": "Optional. Directly compare only the named side for the listed videos. No inferred results or automatic neighbors."
+          },
+          "readback": {
+            "type": "boolean",
+            "title": "Verify existing timecodes",
+            "description": "Only read the matching timecode documents, never the video. Requires expected_uk. Use without publishing, neighbors, read-ahead, focus or patterns."
+          },
+          "expect_preview": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Match verified preview",
+            "description": "Optional for writes. Pass the exact preview_id for the same batch. Changes halt publication before any upload."
+          },
+          "publish": {
+            "type": "boolean",
+            "title": "Add timecodes",
+            "description": "Default false. True adds only verified timing metadata with user consent."
+          },
+          "expected_uk": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "Expected account",
+            "description": "For writes and readback, the string value of check_status.uk."
+          }
+        },
+        "required": [
+          "dir",
+          "fs_ids"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "preview_subtitles",
+      "description": "Run local Chinese OCR on a frame sample from an authorized video preview in the current task. Read-only, no transfer, no account access. Bind to the exact original filename and file ID. Returns only counts and timestamps, never frames or dialogue.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "local_path": {
+            "type": "string",
+            "maxLength": 220,
+            "title": "Preview packet",
+            "description": "Relative JSON path containing fs_id, name and frames [{at,jpeg}] of cropped bands."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 245,
+            "title": "Original filename",
+            "description": "Original video name including extension."
+          },
+          "fs_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,19}$",
+            "title": "File ID",
+            "description": "Exact original share file ID as a string."
+          }
+        },
+        "required": [
+          "local_path",
+          "name",
+          "fs_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "probe_subtitles",
+      "description": "Recheck only the named video IDs inside one /莹莹卫视/ title directory in your Baidu Netdisk. Read limited preview segments, perform local Chinese subtitle OCR and return counts. Never writes, deletes or shares. Retry only the returned pending IDs.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "maxLength": 900,
+            "title": "Title directory",
+            "description": "Absolute path to a title under /莹莹卫视/."
+          },
+          "fs_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,19}$"
+            },
+            "minItems": 1,
+            "maxItems": 12,
+            "title": "Video IDs",
+            "description": "1–12 IDs from list_files in this directory, not share IDs."
+          }
+        },
+        "required": [
+          "dir",
+          "fs_ids"
         ],
         "additionalProperties": false
       }
@@ -389,7 +559,9 @@
           "pan/rename_file",
           "pan/delete_files",
           "pan/move_files",
-          "pan/upload_file"
+          "pan/upload_file",
+          "pan/probe_subtitles",
+          "pan/probe_segments"
         ]
       },
       {
@@ -406,7 +578,9 @@
           "pan/rename_file",
           "pan/delete_files",
           "pan/move_files",
-          "pan/upload_file"
+          "pan/upload_file",
+          "pan/probe_subtitles",
+          "pan/probe_segments"
         ]
       }
     ]

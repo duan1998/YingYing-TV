@@ -1,5 +1,12 @@
 'use strict';
-const FILM_DEFAULTS = Object.freeze({quality:'4k', subtitles:'required', delivery:'links', folder:'/莹莹卫视'});
+const FILM_DEFAULTS = Object.freeze({quality:'4k', subtitles:'auto', delivery:'links', folder:'/莹莹卫视'});
+// Only an identified Mandarin audio version qualifies for optional subtitles.
+function subtitleRule(audioLanguage='unknown', preference=FILM_DEFAULTS.subtitles) {
+  if (!['mandarin','foreign','unknown'].includes(audioLanguage)) throw Error('请按当前版本填写对白语言。');
+  if (!['auto','required','zh','any'].includes(preference)) throw Error('字幕条件应为 auto、required、zh 或 any。');
+  if (preference==='zh' || preference==='required') return preference;
+  return audioLanguage==='mandarin' ? 'any' : 'required';
+}
 function deliveryFor(delivery=FILM_DEFAULTS.delivery) {
   if (delivery==='links') return {action:'links',note:'只给链接、提取码与核验说明，不转存。'};
   if (delivery!=='save') throw Error('delivery 只能为 save 或 links。');
@@ -8,7 +15,8 @@ function deliveryFor(delivery=FILM_DEFAULTS.delivery) {
 // Only the user-requested Google query leaves the tool. Result pages are never fetched.
 async function searchFilm(args, callId) {
   if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("请提供片名和检索条件。");
-  const { title, aliases = [], quality = FILM_DEFAULTS.quality, subtitles = FILM_DEFAULTS.subtitles, mode = "search", variant = 1 } = args;
+  const { title, aliases = [], quality = FILM_DEFAULTS.quality, audioLanguage='unknown', mode = "search", variant = 1 } = args;
+  const subtitles=subtitleRule(audioLanguage,args.subtitles);
   function clean(x) {
     if (typeof x !== "string" || x.length > 100 || /[\r\n\u0000-\u001f]/.test(x))
       throw new Error("片名和别名须为单行文本，每项 1–100 字。");
@@ -19,7 +27,6 @@ async function searchFilm(args, callId) {
   }
   if (!Array.isArray(aliases) || aliases.length > 2) throw new Error("aliases 最多填写两个别名。");
   if (!["any", "4k", "1080p"].includes(quality)) throw new Error("quality 请填 any、4k 或 1080p。");
-  if (!["any", "required", "zh"].includes(subtitles)) throw new Error("subtitles 请填 any、required 或 zh。");
   if (!["plan", "search"].includes(mode)) throw new Error("mode 请填 plan 或 search。");
   if (!Number.isInteger(variant) || variant < 1 || variant > 3) throw new Error("variant 请填 1 到 3 之间的整数。");
 
@@ -35,7 +42,7 @@ async function searchFilm(args, callId) {
     const query = terms.filter(Boolean).join(" ");
     return { query, url: "https://www.google.com/search?hl=zh-CN&q=" + encodeURIComponent(query) };
   });
-  const out = (status, note, results = []) => ({ status, criteria:{quality,subtitles}, delivery, queries, variant, results, note });
+  const out = (status, note, results = []) => ({ status, criteria:{quality,audioLanguage,subtitles}, delivery, queries, variant, results, note });
   if (mode === "plan") return out("plan", "已生成 Google 检索链接，尚未联网。");
   if (!callId) throw new Error("检索需要当前工具调用的 callId。请在 Cindy 中重新发起工具调用。");
   const manual = reason => out("manual", reason + " 请用所列链接在浏览器中查看 Google，不要自动重试。");
@@ -123,8 +130,79 @@ function detectEpisode(name) {
   const episode=name.match(/第\s*(\d{1,4})\s*[集话話]|(?:^|[^A-Za-z])EP?(\d{1,4})(?!\d)|^(\d{1,3})$/i);
   return {season:season?+(season[1]||season[2]):null,episode:episode?+(episode[1]||episode[2]||episode[3]):null};
 }
+// Split widely separated cuts before the first comparison. If the first
+// three independent references do not agree, try the remaining runs on
+// either side of the middle episode. The first three files are never
+// included in a second set of guesses, even if a run gets split again.
+function segmentSections(rows) {
+  if(rows.length<18)return [];
+  const sections=[],middle=Math.floor(rows.length/2);
+  for(const span of [rows.slice(1,middle),rows.slice(middle+1,-1)]){
+    const pieces=Math.max(1,Math.round(span.length/26));
+    for(let j=0;j<pieces;j++){
+      const list=span.slice(Math.floor(span.length*j/pieces),Math.floor(span.length*(j+1)/pieces));
+      if(list.length<4)continue;
+      const refs=[list[0],list[Math.floor(list.length/2)],list[list.length-1]];
+      sections.push({first:list[0].episode,last:list[list.length-1].episode,count:list.length,
+        episodes:refs.map(v=>v.episode),fs_ids:refs.map(v=>v.id)});
+    }
+  }
+  return sections;
+}
+function planSegments({dir,files}){
+  valid(typeof dir==='string'&&dir.startsWith('/莹莹卫视/')&&dir.length<=900&&dir.split('/').slice(2).every(
+    s=>s&&s.trim()===s&&!s.startsWith('.')&&!s.endsWith('.')&&s!=='YYTV-首尾'&&!/[\\:*?"<>|%\u0000-\u001f]/.test(s)),'请提供确切作品目录。');
+  valid(Array.isArray(files)&&files.length>0&&files.length<=2000,'需要目标文件清单。');
+  const groups=new Map(),seen=new Set(),excluded=[],batches=[],samples=[];
+  for(const f of files){
+    valid(f&&line(f.filename,245)&&!/[\\/]/.test(f.filename)&&typeof f.fs_id==='string'&&/^[1-9]\d{0,19}$/.test(f.fs_id)&&!seen.has(f.fs_id),'文件清单有重复或不完整的 ID。');
+    seen.add(f.fs_id);
+    if(!/\.(mp4|mkv|mov|avi|ts|webm|m4v|m2ts|wmv|flv|rmvb)$/i.test(f.filename))continue;
+    const s=f.filename.normalize('NFKC').replace(/\.[^.]+$/,'');
+    const {season,episode}=detectEpisode(s);
+    if(!episode||season===0||/预告|特辑|花絮|番外|先导|彩蛋|trailer|sample/i.test(s)){excluded.push(f.fs_id);continue;}
+    const prefix=s.split(/s\d{1,3}[ ._-]*ep?\d|第\s*\d+\s*[集话話]|(?:^|[\s_.-])ep?\d/i)[0].replace(/[\s_.-]/g,'').toLowerCase();
+    const group=(/^\d+$/.test(s)?'':prefix)+'#'+(season||1);
+    if(!groups.has(group))groups.set(group,[]);
+    groups.get(group).push({episode,id:f.fs_id,season:season||1});
+  }
+  for(const list of groups.values()){
+    list.sort((a,b)=>a.episode-b.episode);
+    const uniqueRows=list.filter((v,i,a)=>v.episode!==a[i-1]?.episode&&v.episode!==a[i+1]?.episode);
+    for(const f of list)if(!uniqueRows.includes(f))excluded.push(f.id);
+    const runs=[];
+    for(const entry of uniqueRows){
+      const last=runs[runs.length-1];
+      if(!last||entry.episode-last[last.length-1].episode>8)runs.push([entry]);
+      else last.push(entry);
+    }
+    for(const unique of runs){
+    if(unique.length>=4){
+      const anchors=[unique[0],unique[Math.floor(unique.length/2)],unique[unique.length-1]];
+      const ids=anchors.map(t=>t.id);
+      const others=unique.filter(row=>!ids.includes(row.id));
+      const pending=[];
+      for(let i=0;i<others.length;){
+        const batch=others.slice(i,i+(others.length-i===4?4:3));
+        pending.push({season:batch[0].season,episodes:batch.map(r=>r.episode),
+          args:{dir,fs_ids:batch.map(r=>r.id),neighbors:false,publish:false,season_from:ids}});
+        i+=batch.length;
+      }
+      samples.push({season:unique[0].season,episodes:anchors.map(r=>r.episode),sections:segmentSections(unique),
+        args:{dir,fs_ids:ids,neighbors:false,publish:false},pending});
+    }
+    for(let i=0;i<unique.length;){
+      const size=unique.length-i===4?4:3;
+      const next=unique.slice(i,i+size);i+=next.length;
+      batches.push({season:next[0].season,episodes:next.map(f=>f.episode),
+        args:{dir,fs_ids:next.map(f=>f.id),publish:false,neighbors:next.length<2&&runs.length===1}});
+    }
+    }
+  }
+  return {tool:'probe_segments',batches,samples,excluded,note:'默认只读。按连续集段先用 samples 核验三集。仅当返回 season_pattern 且无已知反例时按 pending 复用一致的部分。长剧不一致时按 sections 分段各验三集，仍不一致的部分用 batches 逐集比对。只处理已委托的作品。获准写入时使用同账号 expected_uk 和 publish=true，明确区分实测和推算。'};
+}
 // Only produce a selection for the Agent. The netdisk plugin owns all writes.
-function planSave({delivery,title,year,existing}, rows, unconfirmed) {
+function planSave({delivery,title,year,existing,folder}, rows, unconfirmed) {
   const route=deliveryFor(delivery);
   if(route.action==='links') return route;
   const hold=note=>({...route,status:'hold',note});
@@ -132,7 +210,7 @@ function planSave({delivery,title,year,existing}, rows, unconfirmed) {
   if(!name||name==='..'||name==='.') return hold('先核实作品名。');
   valid(year===undefined || Number.isInteger(year)&&year>=1880&&year<=2200,'year 请传已核实的四位年份或省略。');
   route.subfolder=year && !name.endsWith('('+year+')') ? name+' ('+year+')' : name;
-  const selected=rows.filter(r=>r.status==='清单符合');
+  const selected=rows.filter(eligible);
   if(!selected.length || unconfirmed.length) return hold('缺集或没有核实符合全部条件的版本。继续查证，不降级转存。');
   if(rows.length>50) return hold('分批检查，每批至多 50 个视频，防止遗漏。');
   if(selected.length>1 && (selected.some(r=>r.episode===null) ||
@@ -161,13 +239,44 @@ function planSave({delivery,title,year,existing}, rows, unconfirmed) {
     }
   }
   if(!planned.size) return {...route,status:'skip',skipped,note:'目标已有同名文件，不重复转存。核对已有版本后报告。'};
-  return {...route,status:'ready',skipped,selection:{target_dir:route.target_dir,subfolder:route.subfolder,
-    ondup:route.ondup,fs_ids:[...planned.values()]},note:'尚未保存。核对本次要求后，将 selection 加上同一分享的 url 和必要提取码交给 transfer_share，完成后 list_files 回读。'};
+  const target={target_dir:route.target_dir,subfolder:route.subfolder,ondup:route.ondup};
+  if(typeof folder==='string'&&folder.startsWith('/')&&!folder.includes('\\')&&!folder.split('/').includes('..'))target.path=folder;
+  // Keep the video with its own sidecars. One video per call gives the
+  // post-save verifier its full time budget, even on a long series.
+  const batches=selected.filter(f=>planned.has(key(f.name))).map(f=>({...target,
+    fs_ids:[f,...f.sidecars].map(x=>planned.get(key(x.name)))}));
+  if(batches.length>=4)for(const part of batches)part.defer_segments=true;
+  return {...route,status:'ready',skipped,selection:{...target,fs_ids:[...planned.values()]},batches,
+    note:'尚未保存。按 batches 逐项补上相同分享的 url、path 和必要提取码交给 transfer_share，检查 subtitle_check、剧集的 skip_check，再用 list_files 回读。勿重复发送 selection。'};
 }
-function screenFiles({title,aliases=[],quality=FILM_DEFAULTS.quality,subtitles=FILM_DEFAULTS.subtitles,folder='',season,episodes=[],files,delivery,year,existing}) {
+function eligible(row) {
+  return row.status==='清单符合' || (row.status==='仅标注' &&
+    (row.subtitleEvidence==='zh_visible'||row.subtitles==='any'&&row.audioLanguage==='mandarin') &&
+    row.notes.length===1 && row.notes[0]==='画质仅文件名标注');
+}
+function frameEvidence(f,previewOnly) {
+  const p=f.subtitleProbe;
+  if(p===undefined)return 'unchecked';
+  valid(p&&p.method==='windows_ocr_v1'&&['share_preview','netdisk'].includes(p.source)&&
+    p.name===f.name&&!!f.fs_id&&p.fs_id===f.fs_id,'抽帧证据与本视频不匹配，请重新核验。');
+  valid(['zh_visible','inconclusive','unavailable'].includes(p.status)&&
+    [p.distinct,p.matched,p.sampled].every(n=>Number.isInteger(n)&&n>=0&&n<=48)&&
+    p.distinct<=p.matched&&p.matched<=p.sampled&&Array.isArray(p.times)&&
+    p.times.length===Math.min(12,p.distinct)&&
+    p.times.every((s,i)=>Number.isFinite(s)&&s>=0&&s<=86400&&(!i||s-p.times[i-1]>=1.58)),
+    '抽帧统计不一致，请保留原始核验结果。');
+  if(previewOnly&&p.source!=='share_preview')return 'wrong_source';
+  if(p.status==='zh_visible') {
+    valid(p.sampled>=3&&p.distinct>=2&&p.times.at(-1)-p.times[0]>=2.99,'画面证据不足，请复验。');
+  }
+  return p.status;
+}
+function screenFiles({title,aliases=[],quality=FILM_DEFAULTS.quality,audioLanguage='unknown',subtitles:preference=FILM_DEFAULTS.subtitles,folder='',season,episodes=[],files,delivery,year,existing,verifyBeforeTransfer=false}) {
+  valid(typeof verifyBeforeTransfer==='boolean','先验再存须为布尔值。');
   const norm = s=>s.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{Z}\s]/gu,'');
   valid(Array.isArray(aliases) && aliases.length<=2 && [title,...aliases].every(s=>line(s,100)&&norm(s)), '请传入片名和最多两个别名。');
-  valid(['any','4k','1080p'].includes(quality) && ['any','required','zh'].includes(subtitles),'请按说明选择画质和字幕条件。');
+  valid(['any','4k','1080p'].includes(quality),'请按说明选择画质。');
+  const defaultRule=subtitleRule(audioLanguage,preference);
   valid(folder==='' || line(folder,400),'目录名称无效。');
   valid(season===undefined || Number.isInteger(season) && season>=0 && season<=99,'季数应为 0–99 的整数。');
   valid(Array.isArray(episodes) && episodes.length<=300 && episodes.every(e=>Number.isInteger(e)&&e>=0&&e<=9999),'请提供最多 300 个有效集号。');
@@ -189,6 +298,8 @@ function screenFiles({title,aliases=[],quality=FILM_DEFAULTS.quality,subtitles=F
   const chinese = /(?:中英|英中|国粤中字|中字|中文字幕|简体|繁体|简中|繁中|简繁|繁简|双语中|(?:^|[._ -])(?:zh(?:[-_](?:cn|tw|hans|hant))?|chs|cht|chi|zho)(?![a-z]))/i;
   const rows=video.map(f=>{
     const s=stem(f.name), reasons=[], gaps=[], labels=[];
+    const audio=f.audioLanguage===undefined ? audioLanguage : f.audioLanguage;
+    const subtitles=subtitleRule(audio,preference);
     const {episode,season:sn}=detectEpisode(s);
     const hit=t=>norm(s).includes(t);
     if(!titles.some(hit)) {
@@ -224,23 +335,27 @@ function screenFiles({title,aliases=[],quality=FILM_DEFAULTS.quality,subtitles=F
       return n===s || n.startsWith(s) && /^(?:[._ -](?:zh|cn|hans|hant|tw|简体|繁体|简中|繁中|中英|双语|chs|cht|chi|zho|eng|en|jpn|ja|forced|default|sdh))+$/i.test(n.slice(s.length));
     });
     const sideMatch=side.filter(t=>subtitles!=='zh'||chinese.test(t.name));
-    if(subtitles!=='any') {
+    const subtitleEvidence=frameEvidence(f,verifyBeforeTransfer);
+    const visible=subtitleEvidence==='zh_visible';
+    if(verifyBeforeTransfer&&!visible)gaps.push('转存前未验到足够中文对白');
+    if(subtitles!=='any'||verifyBeforeTransfer) {
       const negative=/无字幕|无字版?|无中[文]?字|无中文|生肉|no[ ._-]?sub/.test(s);
       const label=!negative && (chinese.test(s) || subtitles==='required' && /内封字幕|内嵌字幕|带字幕|双语字幕|英文字幕|英字|字幕版/.test(s));
       const track=f.track==='zh'||subtitles==='required'&&f.track==='other';
-      if(!track && !sideMatch.length) {
-        if(f.track==='none'||negative||subtitles==='zh'&&f.track==='other') reasons.push('未见要求的字幕');
+      if(!visible&&!track && !sideMatch.length&&subtitles!=='any') {
+        if(negative) reasons.push('未见要求的字幕');
+        else if(f.subtitleProbe)gaps.push('画面字幕证据不足');
         else if(label) labels.push('字幕仅文件名标注');
         else gaps.push('字幕待核');
       }
-      if(negative&&track) gaps.push('字幕证据冲突');
+      if(negative&&(track||visible||sideMatch.length)) gaps.push('字幕证据冲突');
     }
-    return {name:f.name,fs_id:f.fs_id,season:sn,episode,
+    return {name:f.name,fs_id:f.fs_id,season:sn,episode,audioLanguage:audio,subtitles,subtitleEvidence,
       status:reasons.length?'排除':gaps.length?'待核':labels.length?'仅标注':'清单符合',
       notes:[...reasons,...gaps,...labels],sidecars:sideMatch.map(t=>({name:t.name,fs_id:t.fs_id}))};
   });
   const candidates=rows.filter(x=>x.status!=='排除');
-  const covered=new Set(candidates.filter(x=>x.status==='清单符合').map(x=>x.episode));
+  const covered=new Set(candidates.filter(eligible).map(x=>x.episode));
   const counts=new Map();
   for(const x of candidates) if(x.episode!==null){
     const k='S'+(x.season??'?')+'E'+x.episode;
@@ -249,12 +364,17 @@ function screenFiles({title,aliases=[],quality=FILM_DEFAULTS.quality,subtitles=F
   const priority=['清单符合','仅标注','待核','排除'];
   rows.sort((a,b)=>priority.indexOf(a.status)-priority.indexOf(b.status)||(a.episode??99999)-(b.episode??99999));
   const unconfirmedEpisodes=[...new Set(episodes)].filter(e=>!covered.has(e));
-  return {criteria:{quality,subtitles},delivery:planSave({delivery,title,year,existing},rows,unconfirmedEpisodes),
+  const route=planSave({delivery,title,year,existing,folder},rows,unconfirmedEpisodes);
+  if(verifyBeforeTransfer&&route.status==='ready'&&candidates.some(r=>!eligible(r))) {
+    delete route.selection; delete route.batches;
+    route.status='hold';route.note='严格预验还有待核视频，整批暂不转存。';
+  }
+  return {criteria:{quality,audioLanguage,subtitles:defaultRule,verifyBeforeTransfer},delivery:route,
     counts:Object.fromEntries(priority.map(k=>[k,rows.filter(x=>x.status===k).length])),
     ignored:files.length-video.length-subs.length,unconfirmedEpisodes,
     multipleVersions:[...counts].filter(([,n])=>n>1).map(([k])=>k),
     items:rows.slice(0,50),omitted:Math.max(0,rows.length-50),
-    note:'仅依据提交的元数据和同名字幕文件，未播放或独立验证。核对作品、季集和版本；重集不自动取舍。省略时分批传。未执行写入。'};
+    note:'仅标注指文件名信息，zh_visible 指抽样画面有多句中文，不保证全片覆盖或翻译质量。字幕轨、画面字幕和原片分辨率分别判断。未执行写入。'};
 }
 
 // Accept only the artwork host and roles used by the TV client. Never trust
@@ -549,13 +669,14 @@ cindy.onHostMessage(async msg=>{
   try{
     valid(msg.args && typeof msg.args==='object','缺少参数，请按插件说明填写。');
     if(msg.tool==='find_film') result=await searchFilm(msg.args,msg.callId);
+    else if(msg.tool==='plan_segments') result=planSegments(msg.args);
     else if(msg.tool==='collect_shares') result=collectShares(msg.args);
     else if(msg.tool==='screen_files') {
       result=screenFiles(msg.args);
       if(['skip','ready'].includes(result.delivery?.status))result.library={tool:'prepare_library',after:'核实正片已入库后，按目录清单补海报、横幅、片名 Logo 和标签，上传后回读。'};
     }
     else if(msg.tool==='prepare_library') result=await yyLibrary(msg.args,msg.callId);
-    else throw Error('请使用 find_film、collect_shares、screen_files 或 prepare_library。');
+    else throw Error('请使用 find_film、collect_shares、screen_files、plan_segments 或 prepare_library。');
   }catch(err){
     return cindy.send({...base,ok:false,errorCode:'INVALID_INPUT',message:err.message||'格式不正确，请核对参数。'});
   }

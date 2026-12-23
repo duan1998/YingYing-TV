@@ -9,6 +9,7 @@ const raw = fs.readFileSync(path.join(__dirname, 'src/node/worker.cjs'), 'utf8')
 
 function isolatedWorker(code) {
   const modules = {
+    './subtitle-source.cjs': {}, './episode-scan.cjs': {}, './subtitle-ocr.cjs': {},
     'node:https': {Agent: class {}, request() { throw Error('network blocked'); }},
     'node:crypto': require('node:crypto'),
     'node:readline': {},
@@ -28,7 +29,7 @@ test('the staging step validates settings and includes only plugin sources', () 
   assert.throws(() => prepare());
   assert.throws(() => prepare('1', 'bad&data'));
   const files = prepare('1', 'offline');
-  assert.equal(files.size, 7);
+  assert.equal(files.size, 14);
   const manifest = JSON.parse(files.get('ghost.json'));
   assert.equal(manifest.id, 'baidu-netdisk');
   assert.equal(manifest.node.inheritEnv, false);
@@ -68,4 +69,19 @@ test('preview enforces a single title and rejects mixed folders', () => {
   const stamp = yyStamp(rows);
   rows[0].size++;
   assert.notEqual(yyStamp(rows), stamp);
+});
+
+test('season estimates require three independent samples and consistent boundaries',()=>{
+  const {infer}=require('./src/node/season-cuts.cjs');
+  const rows=[1,6,10].map((number,i)=>({group:'demo',number,key:String(number),season:1,
+    features:{ms:1200000+5000*i},evidence:{
+      intro:{support:1,audio:83,image:80,span:[0,60500+i*250]},
+      credits:{support:1,audio:83,image:80,span:[1140000+i*5000,1200000+i*5000]}}}));
+  assert.equal(infer(rows.slice(0,2)),null);
+  assert.equal(infer(rows).mask,3);
+  assert.deepEqual(infer(rows).intro.span,[0,60500]);
+  rows[1].evidence.intro.span[1]+=2500;
+  assert.equal(infer(rows).mask,2);
+  rows[1].features.derivedMask=2;
+  assert.equal(infer(rows),null);
 });

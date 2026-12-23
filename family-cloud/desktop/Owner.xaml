@@ -256,9 +256,11 @@
                     <Grid>
                         <StackPanel Name="Guide" VerticalAlignment="Center" Margin="4,6">
                             <TextBlock Text="添加家庭设备" FontSize="22" FontWeight="SemiBold"/>
-                            <TextBlock Text="1    在左下方填入家人称呼，生成 8 位成员码。" TextWrapping="Wrap" Margin="0,22,0,0"/>
+                            <TextBlock Text="1    在左下方填入家人称呼，选择要生成的 8 位码。" TextWrapping="Wrap" Margin="0,22,0,0"/>
                             <TextBlock Text="2    请家人打开「家庭管理」。电视从「检测更新」进入，手机和平板从「我的」进入。" TextWrapping="Wrap" Margin="0,14,0,0"/>
-                            <TextBlock Text="3    选择「输入成员码」。绑定成功后，在左侧查看设备。" TextWrapping="Wrap" Margin="0,14,0,0"/>
+                            <TextBlock Text="3    输入配对码，绑定成功后，在左侧查看设备。" TextWrapping="Wrap" Margin="0,14,0,0"/>
+                            <TextBlock Name="WatchGuide" Visibility="Collapsed" Foreground="{StaticResource Mint}" TextWrapping="Wrap"
+                                       Text="想在不同设备上接着看？让家人在每台设备输入同一个亲情码。之后添加设备时，选中已绑定的设备，再点「续发同档码」。" Margin="0,16,0,0"/>
                             <TextBlock Style="{StaticResource Hint}" Text="请求诊断或刷新片库时，家人可以在设备上同意或拒绝。" Margin="0,24,0,0"/>
                         </StackPanel>
                         <StackPanel Name="Details" Visibility="Collapsed">
@@ -280,7 +282,22 @@
                                 <TextBlock Name="Presence" Style="{StaticResource Hint}" Margin="0,0,12,0"/>
                                 <TextBlock Name="DeviceStatus" Style="{StaticResource Hint}"/>
                             </DockPanel>
+                            <Border Name="WatchPanel" Background="#11202B" Padding="12,8" CornerRadius="8"
+                                    Margin="0,0,0,12" Visibility="Collapsed">
+                                <DockPanel>
+                                    <Button Name="ReuseKin" DockPanel.Dock="Right" Style="{StaticResource Preset}"
+                                            Foreground="{StaticResource Mint}" Content="续发同档码" Margin="10,0,0,0"
+                                            ToolTip="生成新亲情码，让另一台设备加入所选设备的观看档案。"/>
+                                    <TextBlock Name="ProfileText" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                                </DockPanel>
+                            </Border>
                             <Border Height="1" Background="{StaticResource Line}"/>
+                            <StackPanel Name="WindowsPanel" Margin="0,15,0,0" Visibility="Collapsed">
+                                <TextBlock Text="Windows 家庭版" FontSize="15" FontWeight="SemiBold"/>
+                                <TextBlock Style="{StaticResource Hint}" Margin="0,8,0,0"
+                                           Text="电脑端暂不支持远程诊断和故障上报。请在电脑端刷新片库。"/>
+                            </StackPanel>
+                            <StackPanel Name="AndroidPanel">
                             <StackPanel Name="FaultPanel" Margin="0,12,0,12">
                                 <DockPanel>
                                     <TextBlock Name="Reporting" Style="{StaticResource Hint}" DockPanel.Dock="Right" FontSize="12"/>
@@ -345,6 +362,7 @@
                                     </ScrollViewer>
                                 </Border>
                             </StackPanel>
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -353,13 +371,14 @@
                     <StackPanel>
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Right" Text="10 分钟内有效" Style="{StaticResource Hint}" FontSize="12"/>
-                            <TextBlock Text="邀请家人" Style="{StaticResource Heading}"/>
+                            <TextBlock Name="InviteTitle" Text="邀请家人" Style="{StaticResource Heading}"/>
                         </DockPanel>
                         <Grid Margin="0,12,0,0">
                             <StackPanel Name="InviteEntry">
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,11">
                                     <Button Name="FirstPreset" Style="{StaticResource Preset}" Content="成员甲"/>
                                     <Button Name="SecondPreset" Style="{StaticResource Preset}" Content="成员乙" Margin="7,0"/>
+                                    <Button Name="ThirdPreset" Style="{StaticResource Preset}" Content="成员丙" Margin="0,0,7,0"/>
                                     <Button Name="Myself" Style="{StaticResource Preset}" Content="我"/>
                                 </StackPanel>
                                 <Grid Margin="0,0,0,6">
@@ -368,7 +387,13 @@
                                     <TextBlock Name="MemberHint" Style="{StaticResource Hint}" Text="也可以输入其他称呼"
                                                Margin="12,0" IsHitTestVisible="False"/>
                                 </Grid>
-                                <Button Name="Invite" Content="生成一次性成员码" Style="{StaticResource Primary}" Margin="0,12,0,0"/>
+                                <UniformGrid Columns="2" Margin="0,5,0,0">
+                                    <Button Name="Invite" Content="生成一次码" Padding="6,8" Margin="0,0,4,0"
+                                            ToolTip="只能绑定一台设备，不共享观看进度。"/>
+                                    <Button Name="Kin" Content="新建亲情码" Padding="6,8" Margin="4,0,0,0" Style="{StaticResource Primary}"
+                                            ToolTip="每次新建独立档案。加入已有档案，请选中对应设备后续发同档码。"/>
+                                </UniformGrid>
+                                <TextBlock Name="KinHint" Style="{StaticResource Hint}" FontSize="12" LineHeight="18" Margin="0,8,0,0"/>
                             </StackPanel>
                             <StackPanel Name="Invitation" Visibility="Collapsed">
                                 <DockPanel>

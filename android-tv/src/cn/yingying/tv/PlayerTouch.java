@@ -20,7 +20,7 @@ final class PlayerTouch extends FrameLayout {
     private TextView elapsed,length;
     private Timeline bar;
     private Icon toggle,rewind,forward;
-    private View audio,subtitle,options;
+    private View audio,subtitle,options,skip;
     private float unit;
     private int duration,preview;
     private long previewUntil;
@@ -46,6 +46,7 @@ final class PlayerTouch extends FrameLayout {
         setFocusable(false);
     }
     private boolean current(){return host.video==video&&isAttachedToWindow();}
+    boolean scrubbing(){return dragging;}
     private boolean visible(){return chrome!=null&&chrome.getVisibility()==VISIBLE;}
     private int px(float x){return Math.round(unit*x);}
     private static GradientDrawable shade(boolean top){
@@ -88,6 +89,7 @@ final class PlayerTouch extends FrameLayout {
         title.setTypeface(Typeface.DEFAULT_BOLD);title.setPadding(px(4),0,px(10),0);
         top.addView(title,new LinearLayout.LayoutParams(0,-1,1));
         if(!demo){
+            skip=section(top,"首尾",1);
             audio=section(top,"音轨",2);
             subtitle=section(top,"字幕",3);
             options=section(top,"设置",0);
@@ -158,7 +160,7 @@ final class PlayerTouch extends FrameLayout {
         if(!visible()||!current())return;
         boolean ready=host.ready;
         toggle.playState(host.askedToPause);
-        if(!demo){enable(audio,ready);enable(subtitle,ready);enable(options,ready);}
+        if(!demo){enable(skip,ready);enable(audio,ready);enable(subtitle,ready);enable(options,ready);}
         if(!dragging){
             int total=ready?video.getDuration():0;
             duration=Math.max(0,total);

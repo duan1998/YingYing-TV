@@ -28,7 +28,7 @@ final class PlayOptions extends Dialog {
     private final PlayTracks tracks;
     private final PlayMarks marks;
     private final int pos,duration;
-    private final String[] titles={"播放","追剧","片源与音轨","字幕","书签","观看轨迹"};
+    private final String[] titles={"播放","片头片尾","片源与音轨","字幕","书签","观看轨迹"};
     private final Button[] tabs=new Button[titles.length];
     private final int[] timers={0,-1,30,60,90};
     private final int[] offsets={0,5,10,15,20,30,45,60,75,90,105,120,150,180,210,240,270,300,360,420,480};
@@ -115,6 +115,11 @@ final class PlayOptions extends Dialog {
         openPage(0);first();
     }
     void selectPage(int p){if(p>=0&&p<titles.length){openPage(p);first();}}
+    String status(){
+        View current=getCurrentFocus();
+        return "page="+page+" row="+(current==null?-1:box.indexOfChild(current))
+                +" draftPreview="+s.preview+" draftSkip="+s.autoSkip;
+    }
     private void first(){for(int i=0;i<box.getChildCount();i++)if(box.getChildAt(i).requestFocus())return;}
     private void apply(){submit=true;dismiss();}
     private static String time(int ms){return String.format(Locale.US,"%02d:%02d",Math.max(ms,0)/60000,Math.max(ms,0)/1000%60);}
@@ -123,6 +128,9 @@ final class PlayOptions extends Dialog {
     private static int cycle(int[] values,int old,int dir){
         for(int i=0;i<values.length;i++)if(values[i]==old)return values[(i+dir+values.length)%values.length];
         return values[0];
+    }
+    private void skipSwitch(){
+        setting("自动跳过首尾",s.autoSkip?"已开启":"已关闭",d->s.autoSkip=!s.autoSkip);
     }
     private void openPage(int next){
         rebuilding=true;
@@ -141,6 +149,7 @@ final class PlayOptions extends Dialog {
             setting("播放画质",PlayRules.qualityOption(s.quality),d->s.quality=PlayRules.nextQuality(s.quality,d));
             setting("倍速播放",PlayRules.speedLabel(s.speed),d->s.speed=cycle(PlayRules.RATES,s.speed,d));
             setting("自动连播",on(s.autoplay),d->s.autoplay=!s.autoplay);
+            skipSwitch();
             int t=s.timer==-2?rules.timer():s.timer;
             String sleep=t<0?"播完本集停止":t==0?"关闭":s.timer==-2?"剩余 "+((rules.left(SystemClock.elapsedRealtime())+59999)/60000)+" 分钟":t+" 分钟";
             setting("睡眠定时",sleep,d->s.timer=cycle(timers,t,d));
@@ -152,16 +161,35 @@ final class PlayOptions extends Dialog {
                 "仅请求 720P。定时只停止播放，临时试看在退出应用时关闭。";
             hint.setText(guide+"\n"+qualityTip);
         }else if(page==1){
-            setting("续播前回顾 15 秒",on(s.recap),d->s.recap=!s.recap);
-            if(s.show!=null){
+            skipSwitch();
+            if(!s.autoSkip){
+                note("已关闭本机所有剧集的自动跳过，保留各剧的时长设置。");
+            }else if(s.series){
                 String name=s.show.substring(s.show.lastIndexOf('/')+1);
-                note("仅对「"+name+"」生效");
-                setting("跳过片头",offset(s.intro),d->s.intro=cycle(offsets,s.intro,d));
-                setting("跳过片尾",offset(s.outro),d->s.outro=cycle(offsets,s.outro,d));
-                if(episode!=null&&pos>0&&pos<=480000)setting("片头结束在",time(pos),d->s.intro=pos/1000);
-                if(episode!=null&&duration>pos&&duration-pos<=480000)setting("片尾开始在",time(pos),d->s.outro=(duration-pos)/1000);
-                hint.setText(guide+"\n片头从下一次播放生效。「从头播放」可保留片头。");
-            }
+                boolean custom=s.adjusted(),off=custom&&s.intro==0&&s.outro==0;
+                note(name);
+                setting("本剧跳过首尾",off?"本剧关闭":custom?"自定时长":"逐集识别",d->{
+                    if(off)s.resetSkip();else{s.manualSkip=true;s.intro=s.outro=0;}
+                });
+                if(!custom){
+                    EpisodeMarkers m=s.detected;
+                    if(episode==null)note("播放时自动读取本集时间点。");
+                    else if(m==null||!m.accepts(duration))note("本集暂无可用时间点，保留完整内容。");
+                    else{
+                        if(m.headTo>0)note("片头     "+time(m.headFrom)+"  –  "+time(m.headTo));
+                        if(m.tailTo>0)note("片尾     "+time(m.tailFrom)+"  –  "+time(m.tailTo));
+                    }
+                }
+                if(custom)setting("恢复逐集识别","本剧",d->s.resetSkip());
+                if(!off){
+                    setting("自定片头",custom?offset(s.intro):"自动",d->{s.manualSkip=true;s.intro=cycle(offsets,s.intro,d);});
+                    setting("自定片尾",custom?offset(s.outro):"自动",d->{s.manualSkip=true;s.outro=cycle(offsets,s.outro,d);});
+                    if(episode!=null&&pos>=1000&&pos<=480000)setting("用此刻作片头结束",time(pos),d->{s.manualSkip=true;s.intro=pos/1000;});
+                    if(episode!=null&&pos>0&&duration-pos>=1000&&duration-pos<=480000)setting("用此刻作片尾开始",time(pos),d->{s.manualSkip=true;s.outro=(duration-pos)/1000;});
+                }
+                hint.setText(guide+"\n自定时长对整部剧生效。选「从头播放」可看完整片头。");
+            }else note("按每集的实际片头片尾自动跳过，保留彩蛋。电影和未识别的部分完整播放。");
+            setting("续播前回顾 15 秒",on(s.recap),d->s.recap=!s.recap);
         }else if(page==2){
             if(episode==null){note("播放正片后可切换片源和音轨");return;}
             String path=episode.versions.get(s.version);
